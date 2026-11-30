@@ -19,6 +19,13 @@ class Instrument:
     min_qty: float
     min_notional: float
     max_leverage: float = 0.0
+    funding_interval_min: int = 480  # Bybit: минуты, 480=8h, 240=4h, 60=1h
+
+
+def funding_due(hour: int, interval_min: int) -> bool:
+    """Час UTC, в который начисляется funding для данного интервала."""
+    step_h = max(1, int(interval_min) // 60)
+    return int(hour) % step_h == 0
 
 
 def _floor_to_step(value: float, step: float) -> float:
@@ -54,6 +61,13 @@ class InstrumentCache:
             pf = row.get("priceFilter") or {}
             lf = row.get("lotSizeFilter") or {}
             lev = row.get("leverageFilter") or {}
+            raw_iv = row.get("fundingInterval")
+            try:
+                interval_min = int(raw_iv) if raw_iv not in (None, "") else 480
+            except (TypeError, ValueError):
+                interval_min = 480
+            if interval_min <= 0:
+                interval_min = 480
             self._cache[sym] = Instrument(
                 symbol=sym,
                 tick_size=float(pf.get("tickSize") or 0.01),
@@ -61,6 +75,7 @@ class InstrumentCache:
                 min_qty=float(lf.get("minOrderQty") or 0.0),
                 min_notional=float(lf.get("minNotionalValue") or 0.0),
                 max_leverage=float(lev.get("maxLeverage") or 0.0),
+                funding_interval_min=interval_min,
             )
         self._ts = time.time()
         logger.info("[linear] instruments cached: %d", len(self._cache))
@@ -102,3 +117,9 @@ class InstrumentCache:
     def min_usd(self, symbol: str, last: float) -> float:
         inst = self.get(symbol)
         return max(inst.min_notional, inst.min_qty * last if last > 0 else 0.0)
+
+    def funding_interval_min(self, symbol: str) -> int:
+        try:
+            return int(self.get(symbol).funding_interval_min)
+        except Exception:
+            return 480

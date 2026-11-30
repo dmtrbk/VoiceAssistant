@@ -17,7 +17,7 @@ from .account import AccountGuard
 from .bybit_rest import BybitRest
 from .config import LinearConfig, default_config
 from .execution import LinearExecutor
-from .instruments import InstrumentCache
+from .instruments import InstrumentCache, funding_due
 from .journals import LinearJournals
 from . import paper_book_store as book_store
 from .paper_engine import PaperEngine
@@ -826,11 +826,18 @@ class LinearDesk:
             self._tg_send(f"Linear Shadow KILL: {self.shadow_portfolio.state.kill_reason}")
 
     def _funding_tick(self) -> None:
+        """Funding по интервалу контракта: 8h → 0/8/16, 4h → каждые 4 часа, 1h → каждый час."""
         now = datetime.now(timezone.utc)
-        if now.hour not in (0, 8, 16) or now.minute != 0 or now.second > 15:
+        if now.minute != 0 or now.second > 15:
             return
         slot = f"{now.date()}-{now.hour}"
         for sym, rate in self.tape.funding.items():
+            try:
+                interval = self.instruments.funding_interval_min(sym)
+            except Exception:
+                interval = 480
+            if not funding_due(now.hour, interval):
+                continue
             if self.paper:
                 self.paper.on_funding(sym, rate, slot)
             if self.shadow:

@@ -20,6 +20,8 @@ _RUNTIME_NAMES = (
     "paper_daily.jsonl",
     "shadow_aave_signals.jsonl",
     "shadow_aave_trades.jsonl",
+    "paper_book_core.json",
+    "paper_book_shadow.json",
 )
 
 

@@ -69,6 +69,10 @@ class Cfg:
     min_usd_floor: float = 0.0  # per-symbol min order floor applied at fill
     # H1b median mode: expanding | rolling_4320 | rolling_2880
     er4h_median_mode: str = "expanding"
+    # 0 → глобальный MAX_POS (старые прогоны не меняются)
+    max_pos: int = 0
+    # TP = maker без слипа, SL = taker+slip, входная комиссия в PnL (как paper)
+    paper_costs: bool = False
 
 
 @dataclass
@@ -453,6 +457,7 @@ def close_pos(
     *,
     slip_exit: float = SLIP,
     taker_fee: float = TAKER,
+    deduct_entry_fee: bool = False,
 ) -> None:
     ep, _slip_frac = mkt_px(pos.side, exit_raw, exit_=True, slip=slip_exit)
     qty = pos.qty
@@ -464,6 +469,8 @@ def close_pos(
         pnl = (pos.entry - ep) * qty
     fund = pos.funding
     pnl_net = pnl - fee - slip + fund
+    if deduct_entry_fee:
+        pnl_net -= pos.fees
     r = pnl_net / (pos.risk_px * qty) if pos.risk_px * qty > 0 else 0.0
     trades.append(
         Trade(
@@ -497,7 +504,8 @@ def run(cfg: Cfg, feats: dict[str, pd.DataFrame], funds: dict[str, pd.DataFrame]
     global_stats = Stats()
     equity: list[float] = []
     realized_eq = 0.0
-    max_pos_full_bars = 0  # сколько баров (ts) было ровно 2/2 открытых
+    max_pos = int(cfg.max_pos) if int(cfg.max_pos or 0) > 0 else MAX_POS
+    max_pos_full_bars = 0  # сколько баров (ts) слоты были заняты полностью
 
     all_ts = sorted(set().union(*[set(df["ts"].astype("int64")) for df in feats.values()]))
     idx = {sym: {int(t): i for i, t in enumerate(df["ts"].astype("int64"))} for sym, df in feats.items()}
@@ -552,12 +560,15 @@ def run(cfg: Cfg, feats: dict[str, pd.DataFrame], funds: dict[str, pd.DataFrame]
                         close_pos(
                             pos, pos.sl, ts, i, "sl", trades,
                             slip_exit=cfg.slip_exit, taker_fee=cfg.taker_fee,
+                            deduct_entry_fee=cfg.paper_costs,
                         )
                         realized_eq += trades[-1].pnl
                     elif hit_tp:
                         close_pos(
                             pos, tp, ts, i, f"tp{cfg.tp_r}R", trades,
-                            slip_exit=cfg.slip_exit, taker_fee=cfg.taker_fee,
+                            slip_exit=0.0 if cfg.paper_costs else cfg.slip_exit,
+                            taker_fee=cfg.maker_fee if cfg.paper_costs else cfg.taker_fee,
+                            deduct_entry_fee=cfg.paper_costs,
                         )
                         realized_eq += trades[-1].pnl
                     else:
@@ -598,7 +609,7 @@ def run(cfg: Cfg, feats: dict[str, pd.DataFrame], funds: dict[str, pd.DataFrame]
                     kept.append(pend)
                     continue
 
-                if len(positions) >= MAX_POS:
+                if len(positions) >= max_pos:
                     stats[sym].fill_skip_maxpos += 1
                     global_stats.fill_skip_maxpos += 1
                     if cfg.entry_mode == "taker" and i == pend.created_i + 1:
@@ -688,7 +699,7 @@ def run(cfg: Cfg, feats: dict[str, pd.DataFrame], funds: dict[str, pd.DataFrame]
             stats[sym].signals += 1
             global_stats.signals += 1
 
-            if len(positions) >= MAX_POS or any(p.symbol == sym for p in positions) or any(
+            if len(positions) >= max_pos or any(p.symbol == sym for p in positions) or any(
                 p.symbol == sym for p in pending
             ):
                 stats[sym].signals_blocked_cap += 1
@@ -699,7 +710,7 @@ def run(cfg: Cfg, feats: dict[str, pd.DataFrame], funds: dict[str, pd.DataFrame]
             stats[sym].orders += 1
             global_stats.orders += 1
 
-        if len(positions) >= MAX_POS:
+        if len(positions) >= max_pos:
             max_pos_full_bars += 1
 
         # equity mark
@@ -723,6 +734,7 @@ def run(cfg: Cfg, feats: dict[str, pd.DataFrame], funds: dict[str, pd.DataFrame]
         close_pos(
             pos, float(last["close"]), int(last["ts"]), last_i, "eod", trades,
             slip_exit=cfg.slip_exit, taker_fee=cfg.taker_fee,
+            deduct_entry_fee=cfg.paper_costs,
         )
         realized_eq += trades[-1].pnl
     positions.clear()

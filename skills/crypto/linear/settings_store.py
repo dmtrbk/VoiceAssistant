@@ -20,13 +20,13 @@ _mtime: float | None = None
 @dataclass(frozen=True)
 class LinearSettings:
     paper: bool = True
-    shadow_on: bool = True
-    symbols: str = "ZECUSDT,HYPEUSDT"
+    shadow_on: bool = False
+    symbols: str = "ZECUSDT,HYPEUSDT,AAVEUSDT,ENAUSDT,UNIUSDT"
     shadow_symbols: str = "ZECUSDT,HYPEUSDT,AAVEUSDT"
     sizing_mode: str = "fixed"  # fixed | risk_clamp
-    leg_usd: float = 40.0
+    leg_usd: float = 25.0
     target_risk_usd: float = 0.80
-    leg_min_usd: float = 30.0
+    leg_min_usd: float = 20.0
     leg_max_usd: float = 50.0
     uta_reserve_usd: float = 120.0
     kill_daily_loss_usd: float = 8.0

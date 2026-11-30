@@ -571,6 +571,49 @@ class TestLinearInfra(unittest.TestCase):
         self.assertIsNone(out)
         self.assertEqual(ex.orders, {})
 
+    def test_funding_interval_4h_ena_vs_8h_zec(self):
+        """TZ9: ENA funding каждые 4ч, ZEC — только 0/8/16."""
+        from skills.crypto.linear.instruments import InstrumentCache, funding_due
+
+        def fake_get(path, params=None):
+            return {
+                "result": {
+                    "list": [
+                        {
+                            "symbol": "ENAUSDT",
+                            "status": "Trading",
+                            "fundingInterval": "240",
+                            "priceFilter": {"tickSize": "0.0001"},
+                            "lotSizeFilter": {"qtyStep": "1", "minOrderQty": "1", "minNotionalValue": "5"},
+                        },
+                        {
+                            "symbol": "ZECUSDT",
+                            "status": "Trading",
+                            "fundingInterval": "480",
+                            "priceFilter": {"tickSize": "0.01"},
+                            "lotSizeFilter": {"qtyStep": "0.01", "minOrderQty": "0.01", "minNotionalValue": "5"},
+                        },
+                    ]
+                }
+            }
+
+        cache = InstrumentCache(fake_get)
+        cache.refresh(["ENAUSDT", "ZECUSDT"])
+        ena = cache.funding_interval_min("ENAUSDT")
+        zec = cache.funding_interval_min("ZECUSDT")
+        self.assertEqual(ena, 240)
+        self.assertEqual(zec, 480)
+        for hour in (0, 4, 8, 12, 16, 20):
+            self.assertTrue(funding_due(hour, ena), hour)
+        for hour in (1, 2, 3, 5, 6, 7):
+            self.assertFalse(funding_due(hour, ena), hour)
+        self.assertTrue(funding_due(0, zec))
+        self.assertTrue(funding_due(8, zec))
+        self.assertTrue(funding_due(16, zec))
+        self.assertFalse(funding_due(4, zec))
+        self.assertFalse(funding_due(12, zec))
+        self.assertFalse(funding_due(20, zec))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,10 +18,10 @@ class LinearConfig:
     paper: bool = True
     testnet: bool = False
 
-    # Core-2 по умолчанию; shadow_symbols — второй paper-портфель (Core-3b)
-    symbols: tuple[str, ...] = ("ZECUSDT", "HYPEUSDT")
+    # Port5 paper: ZEC HYPE AAVE ENA UNI. Shadow выключен (AAVE уже в Core).
+    symbols: tuple[str, ...] = ("ZECUSDT", "HYPEUSDT", "AAVEUSDT", "ENAUSDT", "UNIUSDT")
     shadow_symbols: tuple[str, ...] = ("ZECUSDT", "HYPEUSDT", "AAVEUSDT")
-    shadow_enabled: bool = True
+    shadow_enabled: bool = False
     btc_symbol: str = "BTCUSDT"
 
     # account (live)
@@ -30,13 +30,13 @@ class LinearConfig:
     margin_mode: str = "isolated"
     leverage: int = 2
 
-    # sizing: paper default fixed $40; live may use risk_clamp
+    # sizing: paper Port5 fixed $25; live may use risk_clamp
     sizing_mode: str = "fixed"  # fixed | risk_clamp
-    leg_usd: float = 40.0
+    leg_usd: float = 25.0
     target_risk_usd: float = 0.80
-    leg_min_usd: float = 30.0
+    leg_min_usd: float = 20.0
     leg_max_usd: float = 50.0
-    max_open_plus_pending: int = 2
+    max_open_plus_pending: int = 4
     max_per_symbol: int = 1
 
     uta_trade_reserve_usd: float = 120.0
