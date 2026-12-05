@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from skill_settings import (
+    MARKET_SKILL_IDS,
     get_flags,
     get_groq_model,
     get_persona_hint,
@@ -27,13 +28,14 @@ from skill_settings import (
     grouped_skills,
     is_auto_trade_enabled,
     is_crypto_voice_trade_enabled,
+    is_markets_enabled,
     is_cursor_running,
     is_cursor_telegram_enabled,
     is_voice_trade_enabled,
-    ordered_skill_ids,
     persona_preset_choices,
     set_auto_trade,
     set_crypto_auto_trade,
+    set_markets_enabled,
     set_crypto_voice_trade,
     set_cursor_telegram,
     set_flag,
@@ -118,6 +120,7 @@ class SettingsWindow(QWidget):
         self._crypto_voice_box: QCheckBox | None = None
         self._crypto_auto_box: QCheckBox | None = None
         self._crypto_menu: QFrame | None = None
+        self._markets_box: QCheckBox | None = None
         self._desk_window = None
         self._list: QVBoxLayout | None = None
 
@@ -507,25 +510,42 @@ class SettingsWindow(QWidget):
         line.setFrameShape(QFrame.Shape.NoFrame)
         parent.addWidget(line)
 
+    def _visible_groups(self):
+        markets_on = is_markets_enabled()
+        groups = []
+        for name, rows in grouped_skills():
+            kept = rows if markets_on else [row for row in rows if row[0] not in MARKET_SKILL_IDS]
+            if kept:
+                groups.append((name, kept))
+        return groups
+
     def _rebuild(self) -> None:
         if self._list is None:
             return
         flags = get_flags()
-        expected = ordered_skill_ids()
+        visible = [sid for _name, rows in self._visible_groups() for sid, _title, _hint in rows]
+        markets_on = is_markets_enabled()
         if (
             self._boxes
-            and list(self._boxes.keys()) == expected
-            and self._voice_trade_box is not None
-            and self._auto_trade_box is not None
-            and self._crypto_voice_box is not None
-            and self._crypto_auto_box is not None
+            and list(self._boxes.keys()) == visible
+            and self._markets_box is not None
+            and (not markets_on or (
+                self._voice_trade_box is not None
+                and self._auto_trade_box is not None
+                and self._crypto_voice_box is not None
+                and self._crypto_auto_box is not None
+            ))
         ):
             for skill_id, box in self._boxes.items():
                 box.blockSignals(True)
                 box.setChecked(flags.get(skill_id, True))
                 box.blockSignals(False)
-            self._sync_stocks_menu(flags.get("stocks", True))
-            self._sync_crypto_menu(flags.get("crypto", True))
+            self._markets_box.blockSignals(True)
+            self._markets_box.setChecked(markets_on)
+            self._markets_box.blockSignals(False)
+            if markets_on:
+                self._sync_stocks_menu(flags.get("stocks", True))
+                self._sync_crypto_menu(flags.get("crypto", True))
             return
 
         while self._list.count():
@@ -540,8 +560,11 @@ class SettingsWindow(QWidget):
         self._crypto_voice_box = None
         self._crypto_auto_box = None
         self._crypto_menu = None
+        self._markets_box = None
 
-        for group_name, rows in grouped_skills():
+        self._list.addWidget(self._markets_card())
+
+        for group_name, rows in self._visible_groups():
             self._list.addWidget(self._section_label(group_name))
             card = QFrame()
             card.setObjectName("card")
@@ -569,6 +592,32 @@ class SettingsWindow(QWidget):
             self._list.addWidget(card)
 
         self._list.addStretch(1)
+
+    def _markets_card(self) -> QFrame:
+        card = QFrame()
+        card.setObjectName("card")
+        card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        col = QVBoxLayout(card)
+        col.setContentsMargins(16, 8, 16, 8)
+        col.setSpacing(0)
+        box = self._make_toggle(is_markets_enabled())
+        box.toggled.connect(self._on_markets_toggled)
+        self._markets_box = box
+        self._add_text_toggle(
+            col,
+            "Торговля",
+            "Пакет jarvis-markets: акции и крипта. Выключено — ассистент их не загружает. "
+            "Включено — пакет подключается и появляются настройки столов.",
+            box,
+        )
+        return card
+
+    def _on_markets_toggled(self, checked: bool) -> None:
+        if not set_markets_enabled(checked) and self._markets_box is not None:
+            self._markets_box.blockSignals(True)
+            self._markets_box.setChecked(False)
+            self._markets_box.blockSignals(False)
+        self._rebuild()
 
     def _add_stocks_menu(self, parent: QVBoxLayout, stocks_on: bool) -> None:
         menu = QFrame()
@@ -643,7 +692,7 @@ class SettingsWindow(QWidget):
 
         self._add_divider(col)
 
-        from skills.crypto.linear import settings_store as linear_store
+        from jarvis_markets.crypto.linear import settings_store as linear_store
 
         linear_box = self._make_toggle(linear_store.current().desk_enabled)
         linear_box.toggled.connect(self._on_linear_desk_toggled)
@@ -669,14 +718,14 @@ class SettingsWindow(QWidget):
         self._sync_crypto_menu(crypto_on)
 
     def _on_linear_desk_toggled(self, checked: bool) -> None:
-        from skills.crypto.linear import settings_store as linear_store
+        from jarvis_markets.crypto.linear import settings_store as linear_store
 
         linear_store.update(desk_enabled=bool(checked))
         # Фон навыка крипты (мониторинг спота + linear runner при наличии).
         set_crypto_auto_trade(bool(checked))
 
     def _open_desk_settings(self) -> None:
-        from skills.crypto.settings.ui import DeskSettingsWindow
+        from jarvis_markets.crypto.settings.ui import DeskSettingsWindow
 
         if self._desk_window is None:
             self._desk_window = DeskSettingsWindow()
@@ -691,7 +740,7 @@ class SettingsWindow(QWidget):
             or self._crypto_menu is None
         ):
             return
-        from skills.crypto.linear import settings_store as linear_store
+        from jarvis_markets.crypto.linear import settings_store as linear_store
 
         self._crypto_voice_box.blockSignals(True)
         self._crypto_voice_box.setChecked(is_crypto_voice_trade_enabled())

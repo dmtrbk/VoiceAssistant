@@ -3,7 +3,7 @@ from unittest import mock
 
 from skills import ALL_SKILLS, crypto_brief_skill, crypto_skill
 from skills.base import RequestContext
-from skills.crypto_brief import build_crypto_brief, wants_crypto_brief
+from jarvis_markets.crypto_brief import build_crypto_brief, wants_crypto_brief
 from skill_settings import OPTIONAL_IDS, skill_id_of
 
 
@@ -35,11 +35,11 @@ class TestCryptoBrief(unittest.TestCase):
         )
         skill._alt_bands.return_value = {"ma": 0.11, "z": -1.0}
         with (
-            mock.patch("skills.crypto_brief.open_avg_costs", return_value={"DOGE": 0.09}),
-            mock.patch("skills.crypto_brief.read_btc_dip", return_value={"qty": 0, "entry": 0}),
-            mock.patch("skills.crypto_brief.read_sui_dip", return_value={"qty": 0, "entry": 0}),
-            mock.patch("skills.crypto_brief._read_ticker_set", return_value={"ADA"}),
-            mock.patch("skills.crypto_brief.read_lifetime_pnl", return_value=10.0),
+            mock.patch("jarvis_markets.crypto_brief.open_avg_costs", return_value={"DOGE": 0.09}),
+            mock.patch("jarvis_markets.crypto_brief.read_btc_dip", return_value={"qty": 0, "entry": 0}),
+            mock.patch("jarvis_markets.crypto_brief.read_sui_dip", return_value={"qty": 0, "entry": 0}),
+            mock.patch("jarvis_markets.crypto_brief._read_ticker_set", return_value={"ADA"}),
+            mock.patch("jarvis_markets.crypto_brief.read_lifetime_pnl", return_value=10.0),
         ):
             text = build_crypto_brief(skill)
         self.assertIn("На счёте", text)
@@ -55,8 +55,8 @@ class TestCryptoBrief(unittest.TestCase):
     def test_execute_speaks(self):
         spoken: list[str] = []
         with (
-            mock.patch("skills.crypto.skill.CryptoSkill", return_value=mock.Mock()),
-            mock.patch("skills.crypto_brief.build_portfolio_report", return_value="Готово."),
+            mock.patch("jarvis_markets.crypto.skill.CryptoSkill", return_value=mock.Mock()),
+            mock.patch("jarvis_markets.crypto_brief.build_portfolio_report", return_value="Готово."),
         ):
             crypto_brief_skill.execute(RequestContext(raw_text="разбери крипту", speak=spoken.append))
         self.assertEqual(spoken, ["Готово."])

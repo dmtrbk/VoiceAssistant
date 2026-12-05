@@ -709,19 +709,16 @@ class AIChatSkill(BaseSkill):
             self._trim_history()
             messages_for_api = list(self.history)
 
-        try:
-            import conky_markets
+        from plugin_host import market_dialogue
 
-            if conky_markets.is_how_are_you(text):
-                reply = conky_markets.mood_speech()
-                speak_func(reply)
-                with _HISTORY_LOCK:
-                    self.history.append({"role": "assistant", "content": reply})
-                    self._trim_history()
-                    self._save_history()
-                return
-        except Exception as exc:
-            logging.warning("[Groq] День рынков без модели не собрался: %s", exc)
+        market = market_dialogue(text)
+        if market is not None and market.instant:
+            speak_func(market.instant)
+            with _HISTORY_LOCK:
+                self.history.append({"role": "assistant", "content": market.instant})
+                self._trim_history()
+                self._save_history()
+            return
 
         now = datetime.datetime.now()
         extra = f"[Сейчас {now.strftime('%H:%M')}, {DAYS_RU[now.weekday()]}, {now.strftime('%d.%m.%Y')}."
@@ -768,20 +765,7 @@ class AIChatSkill(BaseSkill):
         )
 
         # Формат выдачи в зависимости от канала
-        how_are_you = False
-        today_ask = False
-        all_time_ask = False
-        iron_pace = False
-        try:
-            import conky_markets
-
-            how_are_you = conky_markets.is_how_are_you(text)
-            today_ask = conky_markets.is_today_clarification(text)
-            all_time_ask = conky_markets.is_all_time_ask(text)
-            iron_pace = conky_markets.is_iron_pace_talk(text)
-        except Exception:
-            pass
-        mood_thread = how_are_you or today_ask or all_time_ask or iron_pace
+        mood_thread = bool(market and market.mood_thread)
 
         if channel == "voice":
             extra += (
@@ -810,93 +794,12 @@ class AIChatSkill(BaseSkill):
             )
             max_tokens = min(max_tokens, 240)
 
-        # Подмешивание реального состояния брокерского фонда при вопросе о сводке
-        market_markers = (
-            "акци", "акцы", "портфел", "бирж", "котиров",
-            "тихий счет", "тихий счёт", "ценные бумаг", "мои бумаг",
-        )
-        status_ask = (
-            "что там", "как там", "покажи", "сколько",
-            "портфел", "котиров", "в плюсе", "в минусе",
-        )
-        text_lower = (text or "").lower()
-        mentions_market = any(m in text_lower for m in market_markers)
-        wants_report = mentions_market and any(p in text_lower for p in status_ask)
-        if wants_report:
-            try:
-                from skill_settings import is_skill_enabled
-                from skills import stocks_skill
-
-                if is_skill_enabled(stocks_skill):
-                    stocks_skill._token = (
-                        os.getenv("TINKOFF_INVEST_TOKEN") or os.getenv("TINKOFF_TOKEN") or ""
-                    ).strip()
-                    ticker = stocks_skill._ticker_from_text(text_lower)
-                    if ticker:
-                        broker_report = stocks_skill._speak_one(ticker)
-                    elif stocks_skill._token:
-                        broker_report = stocks_skill._speak_portfolio(emphasize_yield=True)
-                    else:
-                        broker_report = stocks_skill._speak_watch(emphasize_yield=True)
-
-                    if broker_report:
-                        extra += f"\n[Реальное состояние твоего фонда на этот момент]: {broker_report}"
-            except Exception as exc:
-                logging.warning(f"[Groq] Не удалось получить сводку брокера: {exc}")
-        elif all_time_ask:
-            try:
-                import conky_markets
-
-                extra += conky_markets.lifetime_briefing()
-            except Exception as exc:
-                logging.warning(f"[Groq] Не удалось получить рынки с покупки: {exc}")
-                extra += (
-                    "\n[Рынки с покупки]: цифр нет. Скажи коротко, что цифр сейчас нет, не выдумывай."
-                )
-        elif today_ask:
-            try:
-                import conky_markets
-
-                extra += conky_markets.today_clarification_briefing()
-            except Exception:
-                extra += (
-                    "\n[День рынков]: да, те цифры были за сегодня. Ответь коротко «да»."
-                )
-        elif iron_pace:
-            try:
-                import conky_markets
-
-                extra += conky_markets.iron_pace_briefing()
-            except Exception:
-                extra += (
-                    "\n[Железо]: коротко про темпы фонда, можно «ради того и тружусь», без сроков."
-                )
-        elif how_are_you:
-            try:
-                import conky_markets
-
-                extra += conky_markets.mood_briefing()
-            except Exception as exc:
-                logging.warning(f"[Groq] Не удалось получить день рынков: {exc}")
-                extra += (
-                    "\n[День рынков]: цифр нет. На «как дела» ответь коротко вроде «нормально», "
-                    "без выдуманного плюса и минуса."
-                )
-        elif mentions_market or any(w in text_lower for w in ("торг", "токен", "айди", "закину", "кэш")):
-            extra += (
-                " Хозяин говорит про фонд или планы торговли, сводку не просил. "
-                "Не зачитывай бумаги и проценты заново. "
-                "Торговать хочешь, но без токена, айди счёта и кэша заявки не выставишь — ответь по смыслу."
-            )
-
-        # Тон диалога. Котировки не навязывай; характер фонда — в persona.
-        try:
-            from .stocks import trading_clip_limit, trading_reason_hint, trading_temperature
-            extra += " " + trading_reason_hint()
-            temperature = trading_temperature(0.7)
-        except Exception:
+        # Рынки и тон фонда — только у включённого плагина торговли.
+        if market is not None:
+            extra += market.extra
+            temperature = market.temperature
+        else:
             temperature = 0.7
-            trading_clip_limit = None
         messages_for_api.insert(-1, {"role": "system", "content": extra})
 
         epoch = speak_epoch()
@@ -911,11 +814,8 @@ class AIChatSkill(BaseSkill):
 
             if channel == "voice":
                 sentences, chars = 2, 180
-                if (wants_report or mentions_market) and trading_clip_limit is not None:
-                    try:
-                        sentences, chars = trading_clip_limit()
-                    except Exception:
-                        sentences, chars = 2, 180
+                if market is not None and market.clip:
+                    sentences, chars = market.clip
 
                 streamed = False
                 for model_name in unique_models:

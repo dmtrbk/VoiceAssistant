@@ -188,10 +188,10 @@ def run_interactive_loop(mute: bool = False, verbose: bool = False):
     """Запускает интерактивную командную строку."""
     start_telegram_listener_thread()
     try:
-        from skills import stocks_skill, crypto_skill, timer_skill
-        stocks_skill.start_background()
-        crypto_skill.start_background()
+        from skills import timer_skill
         timer_skill.start_background(lambda text: play_audio_feedback(text, mute=mute))
+        from plugin_host import start_markets
+        start_markets()
     except Exception as exc:
         logging.warning("[CLI] Фоновые сервисы: %s", exc)
     print(f"\n{COLOR_MAGENTA}{COLOR_BOLD}======================================================{COLOR_RESET}")

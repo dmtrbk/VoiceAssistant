@@ -16,7 +16,7 @@ class TestConkyMarkets(unittest.TestCase):
 
     def test_lifetime_adds_earn_interest(self):
         with (
-            mock.patch("skills.crypto.journal.read_lifetime_pnl", return_value=1.63),
+            mock.patch("jarvis_markets.crypto.journal.read_lifetime_pnl", return_value=1.63),
             mock.patch.object(conky_markets, "crypto_earn_interest", return_value=0.42),
         ):
             self.assertAlmostEqual(conky_markets.crypto_lifetime_pnl(refresh=False), 2.05)
@@ -163,11 +163,11 @@ class TestConkyMarkets(unittest.TestCase):
         with (
             mock.patch.object(conky_markets, "_linear_is_paper", return_value=True),
             mock.patch(
-                "skills.crypto.linear.settings_store.current",
+                "jarvis_markets.crypto.linear.settings_store.current",
                 return_value=_Settings(),
             ),
             mock.patch(
-                "skills.crypto.linear.config.default_config",
+                "jarvis_markets.crypto.linear.config.default_config",
                 return_value=_Cfg(),
             ),
         ):

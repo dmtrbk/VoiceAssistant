@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from skills.base import RequestContext
-from skills.stocks import (
+from jarvis_markets.stocks import (
     StocksSkill,
     _extract_lots,
     _wants_market_report,
@@ -29,13 +29,13 @@ class TestStocks(unittest.TestCase):
         hold_path = os.path.join(self.tmp.name, "holds.json")
         bought_path = os.path.join(self.tmp.name, "bought.json")
         trade_path = os.path.join(self.tmp.name, "trades.json")
-        patcher_hold = patch("skills.stocks.common._HOLD_PATH", hold_path)
-        patcher_bought = patch("skills.stocks.common._BOUGHT_PATH", bought_path)
-        patcher_trade = patch("skills.stocks.common._TRADE_PATH", trade_path)
+        patcher_hold = patch("jarvis_markets.stocks.common._HOLD_PATH", hold_path)
+        patcher_bought = patch("jarvis_markets.stocks.common._BOUGHT_PATH", bought_path)
+        patcher_trade = patch("jarvis_markets.stocks.common._TRADE_PATH", trade_path)
         alloc_path = os.path.join(self.tmp.name, "alloc.json")
         arm_path = os.path.join(self.tmp.name, "entry_arm.json")
-        patcher_alloc = patch("skills.stocks.common._ALLOC_PATH", alloc_path)
-        patcher_arm = patch("skills.stocks.common._ENTRY_ARM_PATH", arm_path)
+        patcher_alloc = patch("jarvis_markets.stocks.common._ALLOC_PATH", alloc_path)
+        patcher_arm = patch("jarvis_markets.stocks.common._ENTRY_ARM_PATH", arm_path)
         patcher_hold.start()
         patcher_bought.start()
         patcher_trade.start()
@@ -124,7 +124,7 @@ class TestStocks(unittest.TestCase):
     def test_voice_trade_off_blocks_orders(self):
         spoken: list[str] = []
         with (
-            patch("skills.stocks.common._voice_trade_enabled", return_value=False),
+            patch("jarvis_markets.stocks.common._voice_trade_enabled", return_value=False),
             patch.object(self.skill, "_place_order") as place,
         ):
             self.skill.execute(RequestContext(raw_text="купи сбер", speak=spoken.append))
@@ -137,7 +137,7 @@ class TestStocks(unittest.TestCase):
     def test_quote_works_when_voice_trade_off(self):
         spoken: list[str] = []
         with (
-            patch("skills.stocks.common._voice_trade_enabled", return_value=False),
+            patch("jarvis_markets.stocks.common._voice_trade_enabled", return_value=False),
             patch.object(self.skill, "_speak_one", return_value="Сбер 300 рублей."),
         ):
             self.skill.execute(RequestContext(raw_text="сколько стоит сбер", speak=spoken.append))
@@ -146,8 +146,8 @@ class TestStocks(unittest.TestCase):
     def test_advice_sends_telegram_without_orders(self):
         spoken: list[str] = []
         with (
-            patch("skills.stocks.common._voice_trade_enabled", return_value=False),
-            patch("skills.stocks.common.telegram_configured", return_value=True),
+            patch("jarvis_markets.stocks.common._voice_trade_enabled", return_value=False),
+            patch("jarvis_markets.stocks.common.telegram_configured", return_value=True),
             patch("signal_advisor.run", return_value="Бери Новатэк.") as advise,
             patch.object(self.skill, "_place_order") as place,
         ):
@@ -162,7 +162,7 @@ class TestStocks(unittest.TestCase):
     def test_advice_from_telegram_speaks_text(self):
         spoken: list[str] = []
         with (
-            patch("skills.stocks.common.telegram_configured", return_value=True),
+            patch("jarvis_markets.stocks.common.telegram_configured", return_value=True),
             patch("signal_advisor.run", return_value="Бери Новатэк.") as advise,
         ):
             self.skill.execute(
@@ -256,7 +256,7 @@ class TestStocks(unittest.TestCase):
 
     def test_rebalance_small_account_buys_target(self):
         self.skill._token = "test-token"
-        from skills.stocks.common import write_entry_arms
+        from jarvis_markets.stocks.common import write_entry_arms
 
         write_entry_arms({"VTBR": {"low": 78.0, "ts": 0}})
         with (
@@ -266,7 +266,7 @@ class TestStocks(unittest.TestCase):
             patch.object(self.skill, "_lot_size", return_value=1),
             patch.object(self.skill, "_max_lots", return_value=(3, 0)),
             patch.object(self.skill, "_place_order", return_value="Купил 3 лота: ВТБ.") as place,
-            patch("skills.stocks.desk.time.sleep"),
+            patch("jarvis_markets.stocks.desk.time.sleep"),
         ):
             result = self.skill._rebalance_portfolio({"VTBR": 100.0})
         place.assert_called_with("VTBR", "ORDER_DIRECTION_BUY", 3)
@@ -274,7 +274,7 @@ class TestStocks(unittest.TestCase):
 
     def test_rebalance_drops_tmos_and_buys_the_rest(self):
         self.skill._token = "test-token"
-        from skills.stocks.common import write_entry_arms
+        from jarvis_markets.stocks.common import write_entry_arms
 
         write_entry_arms({"VTBR": {"low": 78.0, "ts": 0}})
         with (
@@ -284,7 +284,7 @@ class TestStocks(unittest.TestCase):
             patch.object(self.skill, "_lot_size", return_value=1),
             patch.object(self.skill, "_max_lots", return_value=(3, 0)),
             patch.object(self.skill, "_place_order", return_value="Купил 3 лота: ВТБ.") as place,
-            patch("skills.stocks.desk.time.sleep"),
+            patch("jarvis_markets.stocks.desk.time.sleep"),
         ):
             result = self.skill._rebalance_portfolio({"TMOS": 70.0, "VTBR": 30.0})
         place.assert_called_with("VTBR", "ORDER_DIRECTION_BUY", 3)
@@ -418,8 +418,8 @@ class TestStocks(unittest.TestCase):
         with (
             patch.object(self.skill, "_fetch_buy_signals", return_value=signals),
             patch.object(self.skill, "_instrument", side_effect=fake_instrument),
-            patch("skills.stocks.common.telegram_configured", return_value=True),
-            patch("skills.stocks.common.send_telegram_notification") as send,
+            patch("jarvis_markets.stocks.common.telegram_configured", return_value=True),
+            patch("jarvis_markets.stocks.common.send_telegram_notification") as send,
         ):
             alloc = self.skill._desk_choose(candidates, equity=20_000)
             alloc_again = self.skill._desk_choose(candidates, equity=20_000)
@@ -442,7 +442,7 @@ class TestStocks(unittest.TestCase):
             patch.object(self.skill, "_lot_size", return_value=1),
             patch.object(self.skill, "_max_lots", return_value=(0, 1)),
             patch.object(self.skill, "_place_order") as place,
-            patch("skills.stocks.desk.time.sleep"),
+            patch("jarvis_markets.stocks.desk.time.sleep"),
         ):
             self.skill._rebalance_portfolio({"VTBR": 100.0})
         place.assert_not_called()
@@ -459,7 +459,7 @@ class TestStocks(unittest.TestCase):
             patch.object(self.skill, "_lot_size", return_value=1),
             patch.object(self.skill, "_max_lots", return_value=(0, 1)),
             patch.object(self.skill, "_place_order") as place,
-            patch("skills.stocks.desk.time.sleep"),
+            patch("jarvis_markets.stocks.desk.time.sleep"),
         ):
             self.skill._rebalance_portfolio({"VTBR": 100.0})
         place.assert_not_called()
@@ -476,7 +476,7 @@ class TestStocks(unittest.TestCase):
             patch.object(self.skill, "_lot_size", return_value=1),
             patch.object(self.skill, "_max_lots", return_value=(0, 10)),
             patch.object(self.skill, "_place_order", return_value="Продал 10 лотов: EUTR.") as place,
-            patch("skills.stocks.desk.time.sleep"),
+            patch("jarvis_markets.stocks.desk.time.sleep"),
         ):
             result = self.skill._rebalance_portfolio({"VTBR": 100.0})
         place.assert_called_with("EUTR", "ORDER_DIRECTION_SELL", 10)
@@ -499,9 +499,9 @@ class TestStocks(unittest.TestCase):
         self.assertIn("NVTK", line)
         self.assertIn("дневник сделок", format_journal([{"ts": "14.09 18:00", "side": "buy", "lots": 1, "name": "Новатэк", "ticker": "NVTK", "price": 1180}]).lower())
         with (
-            patch("skills.stocks.common.telegram_configured", return_value=True),
-            patch("skills.stocks.common.send_telegram_notification") as send,
-            patch("skills.stocks.journal.format_journal", return_value="Дневник сделок:\nкупил 1 лот"),
+            patch("jarvis_markets.stocks.common.telegram_configured", return_value=True),
+            patch("jarvis_markets.stocks.common.send_telegram_notification") as send,
+            patch("jarvis_markets.stocks.journal.format_journal", return_value="Дневник сделок:\nкупил 1 лот"),
         ):
             self.skill.execute(RequestContext(raw_text="дневник", speak=spoken.append))
         send.assert_called_once()
@@ -541,7 +541,7 @@ class TestStocks(unittest.TestCase):
         self.assertEqual(life, 10.0)
 
     def test_desk_periods_and_alloc_state(self):
-        from skills.stocks.common import (
+        from jarvis_markets.stocks.common import (
             _DESK_PERIOD_SEC,
             _WATCH_PERIOD_SEC,
             read_alloc_state,
@@ -560,8 +560,8 @@ class TestStocks(unittest.TestCase):
         self.assertEqual(state["desk_ts"], state["ts"])
 
     def test_watch_write_keeps_desk_ts(self):
-        from skills.stocks.common import read_alloc_state, write_alloc_state
-        from skills.stocks.desk import next_desk_at, next_watch_at
+        from jarvis_markets.stocks.common import read_alloc_state, write_alloc_state
+        from jarvis_markets.stocks.desk import next_desk_at, next_watch_at
 
         write_alloc_state({"SBER": 40.0}, why="стол", desk_ts=123.0)
         write_alloc_state({"SBER": 40.0}, why="дозор", watch_trades=[1.0])
@@ -576,7 +576,7 @@ class TestStocks(unittest.TestCase):
         good = Mock(status_code=200, content=b'{"ok":1}')
         good.json.return_value = {"ok": 1}
         self.skill._session.post = Mock(side_effect=[bad, good])
-        with patch("skills.stocks.quotes.time.sleep"):
+        with patch("jarvis_markets.stocks.quotes.time.sleep"):
             data = self.skill._post("https://invest-public-api.tinkoff.ru/x", {})
         self.assertEqual(data["ok"], 1)
         self.assertEqual(self.skill._session.post.call_count, 2)
@@ -585,7 +585,7 @@ class TestStocks(unittest.TestCase):
         resp = Mock(status_code=200, content=b"<html>")
         resp.json.side_effect = json.JSONDecodeError("x", "doc", 0)
         self.skill._session.post = Mock(return_value=resp)
-        with patch("skills.stocks.quotes.time.sleep"):
+        with patch("jarvis_markets.stocks.quotes.time.sleep"):
             with self.assertRaises(RuntimeError) as ctx:
                 self.skill._post("https://invest-public-api.tinkoff.ru/x", {})
         self.assertIn("json", str(ctx.exception).lower())
@@ -595,7 +595,7 @@ class TestStocks(unittest.TestCase):
         self.assertGreaterEqual(adapter._pool_maxsize, 8)
 
     def test_desk_watch_uses_saved_alloc(self):
-        from skills.stocks.common import _ALLOC_PATH, write_alloc_state
+        from jarvis_markets.stocks.common import _ALLOC_PATH, write_alloc_state
 
         write_alloc_state({"SBER": 50.0}, why="цель")
         with (

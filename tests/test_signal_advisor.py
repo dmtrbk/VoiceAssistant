@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 import signal_advisor
-from skills.stocks import StocksSkill
+from jarvis_markets.stocks import StocksSkill
 
 
 class TestSignalAdvisor(unittest.TestCase):

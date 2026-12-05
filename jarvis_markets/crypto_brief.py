@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 
 from skills.base import BaseSkill, RequestContext
-from skills.crypto.common import (
+from jarvis_markets.crypto.common import (
     _EXCLUDED_PATH,
     _format_pct,
     _format_usd,
@@ -18,13 +18,13 @@ from skills.crypto.common import (
     read_probe,
     read_sui_dip,
 )
-from skills.crypto.desk_policy import (
+from jarvis_markets.crypto.desk_policy import (
     BTC_DIP_EXIT_PCT,
     BTC_DIP_TICKER,
     cfg,
     sleeve_names,
 )
-from skills.crypto.journal import open_avg_costs, read_lifetime_pnl
+from jarvis_markets.crypto.journal import open_avg_costs, read_lifetime_pnl
 from skills.text_utils import norm as _norm
 
 logger = logging.getLogger(__name__)
@@ -206,8 +206,8 @@ def build_crypto_brief(skill) -> str:
 
 def build_stocks_report() -> str:
     """Живые бумаги Т-Инвест. Без догадок."""
-    from skills.stocks.common import _format_rub
-    from skills.stocks.skill import StocksSkill
+    from jarvis_markets.stocks.common import _format_rub
+    from jarvis_markets.stocks.skill import StocksSkill
 
     skill = StocksSkill()
     if not skill._token:
@@ -243,7 +243,7 @@ def build_portfolio_report(text: str) -> str:
             parts.append("Биржа сейчас не ответила.")
     if scope in {"crypto", "both"}:
         try:
-            from skills.crypto.skill import CryptoSkill
+            from jarvis_markets.crypto.skill import CryptoSkill
 
             parts.append("Крипта. " + build_crypto_brief(CryptoSkill()))
         except Exception as exc:

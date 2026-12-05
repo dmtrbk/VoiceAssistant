@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 import crypto_advisor
-from skills.crypto import CryptoSkill, parse_ai_alloc
+from jarvis_markets.crypto import CryptoSkill, parse_ai_alloc
 
 
 class TestCryptoAdvisor(unittest.TestCase):

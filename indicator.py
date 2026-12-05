@@ -166,17 +166,15 @@ class OrbWidget(QWidget):
 
     def _read_pnl(self) -> None:
         try:
-            import conky_markets
+            from plugin_host import widget_snapshot
 
-            day = conky_markets.read_pnl_cache() or (None, None)
-            value = conky_markets.read_value_cache()
-            pct = conky_markets.read_crypto_pct_cache()
-            nxt = (day[0], day[1], value[0], value[1], pct)
+            nxt = widget_snapshot()
         except Exception:
             return
-        if nxt != self._pnl:
-            self._pnl = nxt
-            self.update()
+        if nxt is None or nxt == self._pnl:
+            return
+        self._pnl = nxt
+        self.update()
 
     def _poll_markets(self) -> None:
         now = time.monotonic()
@@ -190,9 +188,9 @@ class OrbWidget(QWidget):
         if self._refreshing or time.monotonic() < self._refresh_not_before:
             return
         try:
-            import conky_markets
+            from plugin_host import widget_cache_fresh
 
-            if conky_markets.cache_is_fresh():
+            if widget_cache_fresh():
                 return
         except Exception:
             return
@@ -201,9 +199,9 @@ class OrbWidget(QWidget):
 
     def _refresh_markets(self) -> None:
         try:
-            import conky_markets
+            from plugin_host import widget_refresh
 
-            conky_markets.load_text()
+            widget_refresh()
         except Exception as exc:
             logging.warning("[Сфера] Не обновил цифры рынков: %s", exc)
             self._refresh_not_before = time.monotonic() + 30
@@ -293,14 +291,11 @@ class OrbWidget(QWidget):
         painter.end()
 
     def _paint_plate(self, painter: QPainter) -> None:
-        import conky_markets
+        from plugin_host import widget_rows
 
         painter.setFont(self._caption_font)
         metrics = painter.fontMetrics()
-        stocks, crypto, stocks_value, crypto_value, crypto_pct = self._pnl
-        rows = conky_markets.caption_rows(
-            stocks, crypto, stocks_value, crypto_value, crypto_pct=crypto_pct
-        )
+        rows = widget_rows(self._pnl)
         pad_x, pad_y = 10, 8
         bar_w, gap = _PLATE_BAR_W, 10
         text_h = metrics.height() * 2
@@ -325,12 +320,11 @@ class OrbWidget(QWidget):
             baseline += step
 
     def _paint_caption(self, painter: QPainter) -> None:
-        import conky_markets
+        from plugin_host import widget_rows
 
-        stocks, crypto, stocks_value, crypto_value, crypto_pct = self._pnl
-        rows = conky_markets.caption_rows(
-            stocks, crypto, stocks_value, crypto_value, crypto_pct=crypto_pct
-        )
+        rows = widget_rows(self._pnl)
+        if not rows:
+            return
         painter.setFont(self._caption_font)
         metrics = painter.fontMetrics()
         baseline = _CAPTION_TOP + metrics.ascent()

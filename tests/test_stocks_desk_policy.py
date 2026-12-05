@@ -6,11 +6,11 @@ from datetime import date, datetime, timedelta
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-from skills.stocks import StocksSkill
-from skills.stocks import journal as sj
-from skills.stocks import desk as desk_mod
-from skills.stocks import signals_grpc
-from skills.stocks.common import (
+from jarvis_markets.stocks import StocksSkill
+from jarvis_markets.stocks import journal as sj
+from jarvis_markets.stocks import desk as desk_mod
+from jarvis_markets.stocks import signals_grpc
+from jarvis_markets.stocks.common import (
     read_alloc_state,
     read_entry_arms,
     read_trail_state,
@@ -18,7 +18,7 @@ from skills.stocks.common import (
     write_entry_arms,
     write_trail_state,
 )
-from skills.stocks.desk_policy import (
+from jarvis_markets.stocks.desk_policy import (
     CASH_FLOOR_PCT,
     ENTRY_BOUNCE_PCT,
     ENTRY_HOLD_SEC,
@@ -240,10 +240,10 @@ class TestStocksDeskRules(unittest.TestCase):
             ("trail.json", "_TRAIL_PATH"),
             ("daily.json", "_DAILY_PATH"),
         ):
-            patcher = patch(f"skills.stocks.common.{attr}", os.path.join(self.tmp.name, name))
+            patcher = patch(f"jarvis_markets.stocks.common.{attr}", os.path.join(self.tmp.name, name))
             patcher.start()
             self.addCleanup(patcher.stop)
-        sleep = patch("skills.stocks.desk.time.sleep")
+        sleep = patch("jarvis_markets.stocks.desk.time.sleep")
         sleep.start()
         self.addCleanup(sleep.stop)
         _clear_stocks_env(self)
@@ -294,7 +294,7 @@ class TestStocksDeskRules(unittest.TestCase):
             patch.object(self.skill, "_max_lots", return_value=(100, 0)),
             patch.object(self.skill, "_day_changes", return_value={}),
             patch.object(self.skill, "_place_order", return_value="Купил 100 лотов: ВТБ.") as place,
-            patch("skills.stocks.desk.time.time", return_value=t0),
+            patch("jarvis_markets.stocks.desk.time.time", return_value=t0),
         ):
             result = self.skill._rebalance_portfolio({"VTBR": 100.0})
         place.assert_not_called()
@@ -309,7 +309,7 @@ class TestStocksDeskRules(unittest.TestCase):
             patch.object(self.skill, "_max_lots", return_value=(100, 0)),
             patch.object(self.skill, "_day_changes", return_value={}),
             patch.object(self.skill, "_place_order") as place,
-            patch("skills.stocks.desk.time.time", return_value=t0 + 10 * 60),
+            patch("jarvis_markets.stocks.desk.time.time", return_value=t0 + 10 * 60),
         ):
             self.skill._rebalance_portfolio({"VTBR": 100.0})
         place.assert_not_called()
@@ -324,7 +324,7 @@ class TestStocksDeskRules(unittest.TestCase):
             patch.object(self.skill, "_max_lots", return_value=(100, 0)),
             patch.object(self.skill, "_day_changes", return_value={}),
             patch.object(self.skill, "_place_order", return_value="Купил 99 лотов: ВТБ.") as place,
-            patch("skills.stocks.desk.time.time", return_value=t0 + 10 * 60 + ENTRY_HOLD_SEC),
+            patch("jarvis_markets.stocks.desk.time.time", return_value=t0 + 10 * 60 + ENTRY_HOLD_SEC),
         ):
             result = self.skill._rebalance_portfolio({"VTBR": 100.0})
         place.assert_called_once()
@@ -341,7 +341,7 @@ class TestStocksDeskRules(unittest.TestCase):
             patch.object(self.skill, "_max_lots", return_value=(0, 0)),
             patch.object(self.skill, "_day_changes", return_value={}),
             patch.object(self.skill, "_place_order") as place,
-            patch("skills.stocks.desk.time.time", return_value=t0),
+            patch("jarvis_markets.stocks.desk.time.time", return_value=t0),
         ):
             self.skill._rebalance_portfolio({"VTBR": 100.0})
         self.assertNotIn("SBER", read_entry_arms())
@@ -747,7 +747,7 @@ class TestStocksDeskRules(unittest.TestCase):
             patch.object(self.skill, "_post", return_value=data),
             patch.object(self.skill, "_quote", return_value=("Сбер", 301.0, 0.0)),
             patch.object(self.skill, "_lot_size", return_value=10),
-            patch("skills.stocks.common.telegram_configured", return_value=False),
+            patch("jarvis_markets.stocks.common.telegram_configured", return_value=False),
         ):
             self.skill._place_order("SBER", "ORDER_DIRECTION_BUY", 2, reason="")
         entry = sj._read_trades()[-1]
@@ -834,10 +834,10 @@ class TestStocksTrendDesk(unittest.TestCase):
             ("trail.json", "_TRAIL_PATH"),
             ("daily.json", "_DAILY_PATH"),
         ):
-            patcher = patch(f"skills.stocks.common.{attr}", os.path.join(self.tmp.name, name))
+            patcher = patch(f"jarvis_markets.stocks.common.{attr}", os.path.join(self.tmp.name, name))
             patcher.start()
             self.addCleanup(patcher.stop)
-        for target in ("skills.stocks.desk.time.sleep", "skills.stocks.trend.time.sleep"):
+        for target in ("jarvis_markets.stocks.desk.time.sleep", "jarvis_markets.stocks.trend.time.sleep"):
             sleep = patch(target)
             sleep.start()
             self.addCleanup(sleep.stop)
@@ -861,7 +861,7 @@ class TestStocksTrendDesk(unittest.TestCase):
             patch.object(self.skill, "_lot_size", return_value=1),
             patch.object(self.skill, "_max_lots", return_value=max_lots),
             patch.object(self.skill, "_place_order", return_value="ок") as place,
-            patch("skills.stocks.trend.trend_entry_window", return_value=window),
+            patch("jarvis_markets.stocks.trend.trend_entry_window", return_value=window),
         ):
             result = self.skill._trade_auto_locked(silent=True)
         return result, place

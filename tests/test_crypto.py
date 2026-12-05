@@ -12,14 +12,14 @@ from skill_settings import (
 )
 from skills import ALL_SKILLS, crypto_skill, stocks_skill, wikipedia_skill
 from skills.base import RequestContext
-from skills.crypto import (
+from jarvis_markets.crypto import (
     CryptoSkill,
     _extract_quote,
     _format_usd,
     is_crypto_command,
     parse_ai_alloc,
 )
-from skills.stocks import StocksSkill
+from jarvis_markets.stocks import StocksSkill
 from skills.wikipedia import is_wiki_command
 
 
@@ -46,9 +46,9 @@ class TestCryptoSkill(unittest.TestCase):
         hold_path = os.path.join(self.tmp.name, "holds.json")
         bought_path = os.path.join(self.tmp.name, "bought.json")
         trade_path = os.path.join(self.tmp.name, "trades.json")
-        patcher_hold = patch("skills.crypto.common._HOLD_PATH", hold_path)
-        patcher_bought = patch("skills.crypto.common._BOUGHT_PATH", bought_path)
-        patcher_trade = patch("skills.crypto.common._TRADE_PATH", trade_path)
+        patcher_hold = patch("jarvis_markets.crypto.common._HOLD_PATH", hold_path)
+        patcher_bought = patch("jarvis_markets.crypto.common._BOUGHT_PATH", bought_path)
+        patcher_trade = patch("jarvis_markets.crypto.common._TRADE_PATH", trade_path)
         patcher_hold.start()
         patcher_bought.start()
         patcher_trade.start()
@@ -170,7 +170,7 @@ class TestCryptoSkill(unittest.TestCase):
     def test_voice_trade_off_blocks_orders(self):
         spoken: list[str] = []
         with (
-            patch("skills.crypto.common._voice_trade_enabled", return_value=False),
+            patch("jarvis_markets.crypto.common._voice_trade_enabled", return_value=False),
             patch.object(self.skill, "_place_order") as place,
             self._patch_ticker(),
         ):
@@ -182,7 +182,7 @@ class TestCryptoSkill(unittest.TestCase):
         spoken: list[str] = []
         with (
             patch.dict(os.environ, {"BYBIT_API_KEY": "k", "BYBIT_API_SECRET": "s"}, clear=False),
-            patch("skills.crypto.common._voice_trade_enabled", return_value=True),
+            patch("jarvis_markets.crypto.common._voice_trade_enabled", return_value=True),
             patch.object(self.skill, "_cash_and_held", return_value=(100.0, {})),
             patch.object(self.skill, "_place_order", return_value="Купил Биткоин на 5 долларов.") as place,
             self._patch_ticker(),
@@ -199,7 +199,7 @@ class TestCryptoSkill(unittest.TestCase):
         spoken: list[str] = []
         with (
             patch.dict(os.environ, {"BYBIT_API_KEY": "k", "BYBIT_API_SECRET": "s"}, clear=False),
-            patch("skills.crypto.common._voice_trade_enabled", return_value=True),
+            patch("jarvis_markets.crypto.common._voice_trade_enabled", return_value=True),
             patch.object(self.skill, "_cash_and_held", return_value=(1000.0, {})),
             patch.object(self.skill, "_place_order", return_value="Купил Биткоин на 998 долларов.") as place,
             self._patch_ticker(),
@@ -211,7 +211,7 @@ class TestCryptoSkill(unittest.TestCase):
         self.assertLess(quote, 1000.0)
 
     def test_desk_period_is_six_hours(self):
-        from skills.crypto import common as crypto_common
+        from jarvis_markets.crypto import common as crypto_common
 
         self.assertEqual(crypto_common._DESK_PERIOD_SEC, 6 * 60 * 60)
         self.assertEqual(crypto_common._WATCH_PERIOD_SEC, 12 * 60)
@@ -226,7 +226,7 @@ class TestCryptoSkill(unittest.TestCase):
         good = Mock(status_code=200, content=b'{"retCode":0,"result":{}}')
         good.json.return_value = {"retCode": 0, "result": {}}
         self.skill._session.get = Mock(side_effect=[bad, good])
-        with patch("skills.crypto.quotes.time.sleep"):
+        with patch("jarvis_markets.crypto.quotes.time.sleep"):
             data = self.skill._public_get("/v5/market/tickers", {"category": "spot"}, "retry502")
         self.assertEqual(data["retCode"], 0)
         self.assertEqual(self.skill._session.get.call_count, 2)
@@ -235,7 +235,7 @@ class TestCryptoSkill(unittest.TestCase):
         resp = Mock(status_code=200, content=b"<html>")
         resp.json.side_effect = json.JSONDecodeError("x", "doc", 0)
         self.skill._session.get = Mock(return_value=resp)
-        with patch("skills.crypto.quotes.time.sleep"):
+        with patch("jarvis_markets.crypto.quotes.time.sleep"):
             with self.assertRaises(RuntimeError) as ctx:
                 self.skill._public_get("/v5/x", {}, "bad-json")
         self.assertIn("json", str(ctx.exception).lower())
@@ -246,7 +246,7 @@ class TestCryptoSkill(unittest.TestCase):
         filters = {"min_qty": 1e-6, "min_amt": 5.0, "step": 1e-6}
         with (
             patch.dict(os.environ, {"BYBIT_API_KEY": "k", "BYBIT_API_SECRET": "s"}, clear=False),
-            patch("skills.crypto.common._voice_trade_enabled", return_value=True),
+            patch("jarvis_markets.crypto.common._voice_trade_enabled", return_value=True),
             patch.object(self.skill, "_cash_and_held", return_value=(9973.0, {"BTC": pos})),
             patch.object(self.skill, "_filters", return_value=filters),
             patch.object(self.skill, "_place_order", return_value="Продал Биткоин на 5 долларов.") as place,
@@ -267,7 +267,7 @@ class TestCryptoSkill(unittest.TestCase):
         filters = {"min_qty": 1e-6, "min_amt": 5.0, "step": 1e-6}
         with (
             patch.dict(os.environ, {"BYBIT_API_KEY": "k", "BYBIT_API_SECRET": "s"}, clear=False),
-            patch("skills.crypto.common._voice_trade_enabled", return_value=True),
+            patch("jarvis_markets.crypto.common._voice_trade_enabled", return_value=True),
             patch.object(self.skill, "_cash_and_held", return_value=(9973.0, {"BTC": pos})),
             patch.object(self.skill, "_filters", return_value=filters),
             patch.object(self.skill, "_place_order", return_value="Продал Биткоин на 20 долларов.") as place,

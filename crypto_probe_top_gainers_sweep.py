@@ -16,8 +16,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
-from skills.crypto import desk_policy as pol
-from skills.crypto.desk_policy import (
+from jarvis_markets.crypto import desk_policy as pol
+from jarvis_markets.crypto.desk_policy import (
     PROBE_MAX_LEGS,
     PROBE_SCAN_MANDATORY_TOP,
     probe_arm_action,

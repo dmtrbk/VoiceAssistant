@@ -1,5 +1,5 @@
 # skills/crypto/__init__.py
-# Публичный фасад: from skills.crypto import CryptoSkill.
+# Публичный фасад: from jarvis_markets.crypto import CryptoSkill.
 
 from .common import (
     _BOUGHT_PATH,

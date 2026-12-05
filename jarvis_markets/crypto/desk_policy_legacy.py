@@ -197,7 +197,7 @@ ALT_MIN_HOLD_HOURS = 12.0
 
 def cfg():
     """Живые пороги из настроек стола. Нет файла — рабочие числа выше."""
-    from skills.crypto.settings import current
+    from jarvis_markets.crypto.settings import current
 
     return current()
 

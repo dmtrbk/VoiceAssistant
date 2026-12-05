@@ -5,11 +5,11 @@ import os
 import tempfile
 import unittest
 
-from skills.crypto import desk_policy as policy
-from skills.crypto import desk_policy_legacy as policy_legacy
-from skills.crypto.linear import settings_store as linear_store
-from skills.crypto.settings import store as settings_store
-from skills.crypto.settings.schema import DEFAULTS, from_payload, merge_settings
+from jarvis_markets.crypto import desk_policy as policy
+from jarvis_markets.crypto import desk_policy_legacy as policy_legacy
+from jarvis_markets.crypto.linear import settings_store as linear_store
+from jarvis_markets.crypto.settings import store as settings_store
+from jarvis_markets.crypto.settings.schema import DEFAULTS, from_payload, merge_settings
 
 
 class TestDeskSettings(unittest.TestCase):
@@ -101,7 +101,7 @@ class TestDeskSettings(unittest.TestCase):
         self.assertTrue(from_payload({"sui": {"ticker": "SUI", "on": True}}).second_on)
 
     def test_probe_buys_always_off(self):
-        from skills.crypto.settings import store as settings_status
+        from jarvis_markets.crypto.settings import store as settings_status
 
         settings_store.update(probe_on=True, probe_paper=False)
         self.assertFalse(policy.probe_places_buys())
@@ -113,7 +113,7 @@ class TestDeskSettings(unittest.TestCase):
         self.assertIn("Спот архив", line)
 
     def test_probe_paper_journal(self):
-        from skills.crypto import journal as crypto_journal
+        from jarvis_markets.crypto import journal as crypto_journal
 
         path = os.path.join(self.tmp.name, "paper.json")
         crypto_journal.record_probe_paper(

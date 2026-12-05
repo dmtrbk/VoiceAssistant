@@ -13,7 +13,7 @@ from typing import Any
 
 import requests
 
-from skills.crypto.common import _API_PROD, _API_TEST, _testnet
+from jarvis_markets.crypto.common import _API_PROD, _API_TEST, _testnet
 
 logger = logging.getLogger(__name__)
 

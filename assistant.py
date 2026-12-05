@@ -768,12 +768,17 @@ def _start_runtime_services() -> None:
     register_voice_interrupt(on_remote_voice_interrupt)
     start_telegram_listener_thread()
     try:
-        from skills import stocks_skill, crypto_skill, timer_skill
-        stocks_skill.start_background()
-        crypto_skill.start_background()
+        from skills import timer_skill
+
         timer_skill.start_background(speak)
     except Exception as exc:
-        logging.warning("[Система] Фоновые сервисы: %s", exc)
+        logging.warning("[Система] Таймеры: %s", exc)
+    try:
+        from plugin_host import start_markets
+
+        start_markets()
+    except Exception as exc:
+        logging.warning("[Система] Торговля: %s", exc)
 
 
 def main():

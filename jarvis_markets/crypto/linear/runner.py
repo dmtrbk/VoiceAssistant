@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """CLI: paper/live linear desk.
 
-  .venv/bin/python -m skills.crypto.linear.runner --paper
-  .venv/bin/python -m skills.crypto.linear.runner --live
-  .venv/bin/python -m skills.crypto.linear.runner --audit --hours 48
+  .venv/bin/python -m jarvis_markets.crypto.linear.runner --paper
+  .venv/bin/python -m jarvis_markets.crypto.linear.runner --live
+  .venv/bin/python -m jarvis_markets.crypto.linear.runner --audit --hours 48
 """
 
 from __future__ import annotations

@@ -18,8 +18,8 @@ from typing import Any
 
 import requests
 
-from skills.crypto import desk_policy as policy
-from skills.crypto.desk_policy import (
+from jarvis_markets.crypto import desk_policy as policy
+from jarvis_markets.crypto.desk_policy import (
     PROBE_EMA_SLOW,
     PROBE_SHELF_BARS,
     PROBE_SHELF_DRIFT_BARS,
@@ -31,7 +31,7 @@ from skills.crypto.desk_policy import (
     probe_arm_action,
     probe_exit_reason,
 )
-from skills.crypto.desk_policy_legacy import pick_alts, score_alloc
+from jarvis_markets.crypto.desk_policy_legacy import pick_alts, score_alloc
 
 API = "https://api.bybit.com/v5/market/kline"
 FEE_SIDE = 0.0018

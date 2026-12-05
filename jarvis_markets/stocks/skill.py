@@ -66,7 +66,7 @@ class StocksSkill(
         text = _norm(context.raw_text)
         if not text:
             return False
-        from skills.crypto import is_crypto_command
+        from jarvis_markets.crypto import is_crypto_command
         if is_crypto_command(text):
             return False
         if _wants_journal(text) or _wants_advice(text):

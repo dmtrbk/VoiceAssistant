@@ -222,7 +222,7 @@ class CryptoDeskMixin:
     def on_disabled(self) -> None:
         self._desk_enabled.clear()
         try:
-            from skills.crypto.linear.service import ensure_stopped
+            from jarvis_markets.crypto.linear.service import ensure_stopped
 
             ensure_stopped()
         except Exception as exc:
@@ -235,7 +235,7 @@ class CryptoDeskMixin:
     def start_background(self) -> None:
         self._ensure_desk_loop()
         try:
-            from skills.crypto.linear.service import ensure_started
+            from jarvis_markets.crypto.linear.service import ensure_started
 
             ensure_started()
         except Exception as exc:
@@ -2982,7 +2982,7 @@ class CryptoDeskMixin:
 
         Живут: reconcile с биржей, Earn-парковка, дневной журнал/отчёт.
         Сняты: spot-лента (SOL/щуп/карманы), автоалго (архив `_archive/spot_desk_20261124/`).
-        Публичный поток рынка — только linear (`skills.crypto.linear`).
+        Публичный поток рынка — только linear (`jarvis_markets.crypto.linear`).
         """
         # Спот-ленту не поднимаем: не торгуем спот, kline.240 SOL только шумел в лог.
         tape = getattr(self, "_bybit_tape", None)

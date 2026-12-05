@@ -9,11 +9,11 @@ from datetime import datetime
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-from skills.crypto import desk_policy as policy
-from skills.crypto import desk_policy_legacy as policy_legacy
-from skills.crypto import journal as crypto_journal
-from skills.crypto.settings import store as crypto_settings_store
-from skills.crypto.skill import CryptoSkill
+from jarvis_markets.crypto import desk_policy as policy
+from jarvis_markets.crypto import desk_policy_legacy as policy_legacy
+from jarvis_markets.crypto import journal as crypto_journal
+from jarvis_markets.crypto.settings import store as crypto_settings_store
+from jarvis_markets.crypto.skill import CryptoSkill
 
 
 _MSK = ZoneInfo("Europe/Moscow")
@@ -2548,7 +2548,7 @@ class TestDeskPolicy(unittest.TestCase):
 
     @unittest.skip("Рукав/alloc — desk_policy_legacy, не рантайм")
     def test_next_watch_at_aligns_to_wall(self):
-        from skills.crypto.desk import next_watch_at
+        from jarvis_markets.crypto.desk import next_watch_at
 
         self.assertEqual(next_watch_at(720, 1000.0), 1440.0)
         self.assertEqual(next_watch_at(60, 1445.0), 1500.0)
@@ -3237,7 +3237,7 @@ class TestMakerOrders(unittest.TestCase):
             ("trades.json", "_TRADE_PATH"),
             ("trail.json", "_TRAIL_PATH"),
         ):
-            patcher = patch(f"skills.crypto.common.{attr}", os.path.join(self.tmp.name, name))
+            patcher = patch(f"jarvis_markets.crypto.common.{attr}", os.path.join(self.tmp.name, name))
             patcher.start()
             self.addCleanup(patcher.stop)
         self.skill = CryptoSkill()
@@ -3262,8 +3262,8 @@ class TestMakerOrders(unittest.TestCase):
             self._clock["t"] += float(dt)
 
         for target, fn in (
-            ("skills.crypto.trades.time.time", fake_time),
-            ("skills.crypto.trades.time.sleep", fake_sleep),
+            ("jarvis_markets.crypto.trades.time.time", fake_time),
+            ("jarvis_markets.crypto.trades.time.sleep", fake_sleep),
         ):
             p = patch(target, side_effect=fn)
             p.start()
@@ -3320,7 +3320,7 @@ class TestMakerOrders(unittest.TestCase):
 
     def test_sell_price_floor_skips_maker_uses_ioc_bid(self):
         """Памп Bybit: PostOnly ниже пола — IOC@bid по уровням (INIT)."""
-        from skills.crypto.trades import _sell_price_floor_from_exc
+        from jarvis_markets.crypto.trades import _sell_price_floor_from_exc
 
         self.assertAlmostEqual(
             _sell_price_floor_from_exc(
@@ -3384,8 +3384,8 @@ class TestMakerOrders(unittest.TestCase):
 
         with patch.object(self.skill, "_signed", side_effect=self._signed), \
              patch.object(self.skill, "_order_state", side_effect=always_new), \
-             patch("skills.crypto.trades.time.time", side_effect=fake_time), \
-             patch("skills.crypto.trades.time.sleep", side_effect=fake_sleep):
+             patch("jarvis_markets.crypto.trades.time.time", side_effect=fake_time), \
+             patch("jarvis_markets.crypto.trades.time.sleep", side_effect=fake_sleep):
             phrase = self.skill._place_order("DOGE", "Buy", quote_usdt=26.0, maker=True)
         self.assertEqual(len(self.bodies), 1)
         self.assertEqual(self.bodies[0]["timeInForce"], "PostOnly")
@@ -3411,7 +3411,7 @@ class TestMakerOrders(unittest.TestCase):
         self.assertEqual([b["orderType"] for b in self.bodies], ["Market"])
 
     def test_price_step_rounding(self):
-        from skills.crypto.common import _price_str
+        from jarvis_markets.crypto.common import _price_str
 
         self.assertEqual(_price_str(0.094999, 0.0001), "0.0949")
         self.assertEqual(_price_str(0.094999, 0.0001, round_up=True), "0.095")
@@ -3434,12 +3434,12 @@ class TestEarn(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         earn_path = patch(
-            "skills.crypto.common._EARN_PATH",
+            "jarvis_markets.crypto.common._EARN_PATH",
             os.path.join(self.tmp.name, "earn.json"),
         )
         earn_path.start()
         self.addCleanup(earn_path.stop)
-        p = patch("skills.crypto.earn.time.sleep")
+        p = patch("jarvis_markets.crypto.earn.time.sleep")
         p.start()
         self.addCleanup(p.stop)
 
@@ -3579,7 +3579,7 @@ class TestEarn(unittest.TestCase):
 
 class TestBollinger(unittest.TestCase):
     def test_bands_and_z(self):
-        from skills.crypto.indicators import bollinger
+        from jarvis_markets.crypto.indicators import bollinger
 
         closes = [10.0] * 19 + [12.0]
         b = bollinger(closes)
@@ -3591,7 +3591,7 @@ class TestBollinger(unittest.TestCase):
         self.assertEqual(flat["z"], 0.0)
 
     def test_closes_from_kline_oldest_first(self):
-        from skills.crypto.indicators import closes_from_kline
+        from jarvis_markets.crypto.indicators import closes_from_kline
 
         rows = [["3", "0", "0", "0", "3.0"], ["2", "0", "0", "0", "2.0"], ["1", "0", "0", "0", "1.0"]]
         self.assertEqual(closes_from_kline(rows), [1.0, 2.0, 3.0])
@@ -3599,7 +3599,7 @@ class TestBollinger(unittest.TestCase):
 
 class TestBybitTape(unittest.TestCase):
     def test_topics_and_hot_edge(self):
-        from skills.crypto.stream import BybitPublicTape, stream_topics
+        from jarvis_markets.crypto.stream import BybitPublicTape, stream_topics
 
         self.assertEqual(
             stream_topics({"SOL", "BNB"}),
@@ -3627,7 +3627,7 @@ class TestBybitTape(unittest.TestCase):
         self.assertEqual(tape.consume_signals(), "")
 
     def test_entry_arm_wakes_on_bounce(self):
-        from skills.crypto.stream import BybitPublicTape
+        from jarvis_markets.crypto.stream import BybitPublicTape
 
         tape = BybitPublicTape()
         old = time.time() - 21 * 60
@@ -3642,7 +3642,7 @@ class TestBybitTape(unittest.TestCase):
         self.assertEqual(tape.consume_signals(), "отскок")
 
     def test_exit_arm_wakes_on_pullback(self):
-        from skills.crypto.stream import BybitPublicTape
+        from jarvis_markets.crypto.stream import BybitPublicTape
 
         tape = BybitPublicTape()
         old = time.time() - 6 * 60
@@ -3657,7 +3657,7 @@ class TestBybitTape(unittest.TestCase):
         self.assertEqual(tape.consume_signals(), "откат")
 
     def test_kline_confirm_wakes(self):
-        from skills.crypto.stream import BybitPublicTape
+        from jarvis_markets.crypto.stream import BybitPublicTape
 
         tape = BybitPublicTape()
         tape.apply_message(
@@ -3683,7 +3683,7 @@ class TestManualTrap(unittest.TestCase):
             ("trades.json", "_TRADE_PATH"),
         ):
             path = os.path.join(self.tmp.name, name)
-            patcher = patch(f"skills.crypto.common.{attr}", path)
+            patcher = patch(f"jarvis_markets.crypto.common.{attr}", path)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.skill = CryptoSkill()
@@ -3693,7 +3693,7 @@ class TestManualTrap(unittest.TestCase):
         self.skill._api_key = "x"
 
     def test_probe_market_stop_waits_until_limit_is_cancelled(self):
-        from skills.crypto.common import probe_legs, write_probe
+        from jarvis_markets.crypto.common import probe_legs, write_probe
 
         write_probe(
             ticker="SPX",
@@ -3723,7 +3723,7 @@ class TestManualTrap(unittest.TestCase):
             ),
             patch.object(self.skill, "_cash_and_held", return_value=(100.0, {"SPX": {"qty": 100.0}})),
             patch.object(self.skill, "_place_order", side_effect=place),
-            patch("skills.crypto.desk.ma_trend", return_value="bear"),
+            patch("jarvis_markets.crypto.desk.ma_trend", return_value="bear"),
         ):
             self.skill._probe_exit(probe_legs()[0])
         self.assertEqual(placed, [])
@@ -3731,7 +3731,7 @@ class TestManualTrap(unittest.TestCase):
 
     def test_probe_timeout_scratch_cancels_tp_then_market(self):
         """Срез 45м: TP снимается, затем market Sell (спот без OCO)."""
-        from skills.crypto.common import probe_legs, write_probe
+        from jarvis_markets.crypto.common import probe_legs, write_probe
 
         opened = time.time() - (policy.PROBE_NO_TRAP_MAX_STALE_SEC + 5)
         write_probe(
@@ -3770,7 +3770,7 @@ class TestManualTrap(unittest.TestCase):
                 self.skill, "_cash_and_held", return_value=(100.0, {"ONDO": {"qty": 100.0}})
             ),
             patch.object(self.skill, "_place_order", side_effect=place),
-            patch("skills.crypto.desk.ma_trend", return_value="neutral"),
+            patch("jarvis_markets.crypto.desk.ma_trend", return_value="neutral"),
         ):
             self.skill._probe_exit(probe_legs()[0])
         self.assertEqual(cancels, ["lim-ondo"])
@@ -3790,7 +3790,7 @@ class TestManualTrap(unittest.TestCase):
         self.assertNotIn("ETH", policy.MANUAL_TRAP_SKIP)
 
     def test_claim_manual_skips_btc_takes_diam(self):
-        from skills.crypto.common import read_second_pocket_legs, write_probe
+        from jarvis_markets.crypto.common import read_second_pocket_legs, write_probe
 
         write_probe(ticker="PEPE", qty=50.0, entry=0.1, shelf=0.09, peak=0.1)
         with (
@@ -3813,8 +3813,8 @@ class TestManualTrap(unittest.TestCase):
         self.assertTrue(any("DIAM" in n for n in notes))
 
     def test_claim_manual_skips_holds(self):
-        from skills.crypto.common import read_second_pocket_legs, _write_ticker_set
-        import skills.crypto.common as crypto_common
+        from jarvis_markets.crypto.common import read_second_pocket_legs, _write_ticker_set
+        import jarvis_markets.crypto.common as crypto_common
 
         _write_ticker_set(crypto_common._HOLD_PATH, {"BTC", "ETH", "SPCXX"})
         self.skill._manual_holds = {"BTC", "ETH"}  # устаревший кэш — refresh подтянет SPCXX
@@ -3834,7 +3834,7 @@ class TestManualTrap(unittest.TestCase):
         self.assertFalse(any("SPCXX" in n for n in notes))
 
     def test_claim_does_not_duplicate(self):
-        from skills.crypto.common import read_second_pocket_legs, upsert_second_pocket_leg
+        from jarvis_markets.crypto.common import read_second_pocket_legs, upsert_second_pocket_leg
 
         upsert_second_pocket_leg(ticker="DIAM", qty=2000.0, entry=0.005, max_legs=32)
         with patch.object(self.skill, "_manual_entry_px", return_value=0.006):
@@ -3846,8 +3846,8 @@ class TestManualTrap(unittest.TestCase):
         self.assertAlmostEqual(legs[0]["entry"], 0.005)
 
     def test_claim_journals_manual_buy_once(self):
-        from skills.crypto import journal as crypto_journal
-        from skills.crypto.common import read_second_pocket_legs
+        from jarvis_markets.crypto import journal as crypto_journal
+        from jarvis_markets.crypto.common import read_second_pocket_legs
 
         with patch.object(self.skill, "_manual_entry_px", return_value=0.01323):
             self.skill._claim_manual_trap_legs(
@@ -3873,8 +3873,8 @@ class TestManualTrap(unittest.TestCase):
         self.assertGreater(float(pnl), 0.2)
 
     def test_probe_make_room_parks_worst_leg(self):
-        from skills.crypto.common import probe_legs, read_second_pocket_legs, write_probe
-        from skills.crypto.settings import store as settings_store
+        from jarvis_markets.crypto.common import probe_legs, read_second_pocket_legs, write_probe
+        from jarvis_markets.crypto.settings import store as settings_store
 
         settings_store.update(second_on=True, pocket_from_probe_max=3)
         self.addCleanup(lambda: settings_store.update(second_on=False))

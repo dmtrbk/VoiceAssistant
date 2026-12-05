@@ -18,8 +18,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from skills.crypto import desk_policy as P
-from skills.crypto.desk_policy import (
+from jarvis_markets.crypto import desk_policy as P
+from jarvis_markets.crypto.desk_policy import (
     BTC_DIP_TICKER,
     PROBE_DAY_MIN_PCT,
     PROBE_MAX_LEGS,
@@ -48,7 +48,7 @@ from skills.crypto.desk_policy import (
     update_pocket_exit_arm,
     update_pocket_swing_arm,
 )
-from skills.crypto.desk_policy_legacy import (
+from jarvis_markets.crypto.desk_policy_legacy import (
     ALT_BB_INTERVAL,
     DESK_ALT_SLEEVE,
     alt_exit_reason,
@@ -58,7 +58,7 @@ from skills.crypto.desk_policy_legacy import (
     update_alt_exit_arm,
     update_exclusions,
 )
-from skills.crypto.indicators import bollinger
+from jarvis_markets.crypto.indicators import bollinger
 
 YEKT = timezone(timedelta(hours=5))
 FEE = 0.0018

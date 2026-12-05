@@ -22,7 +22,7 @@ from pathlib import Path
 
 import requests
 
-from skills.crypto.desk_policy_legacy import (
+from jarvis_markets.crypto.desk_policy_legacy import (
     ALT_BB_ENTRY_Z,
     ALT_EXIT_MIN_GAIN_PCT,
     ALT_STOP_LOSS_PCT,
@@ -33,7 +33,7 @@ from skills.crypto.desk_policy_legacy import (
     WATCH_TP_ALT_DAY_PCT,
     is_risk_off,
 )
-from skills.crypto.indicators import bollinger
+from jarvis_markets.crypto.indicators import bollinger
 
 API = "https://api.bybit.com/v5/market/kline"
 CACHE_DIR = Path(os.environ.get("TMPDIR", "/tmp")) / "jarvis_bt"

@@ -36,8 +36,8 @@ from dotenv import load_dotenv
 _PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(_PROJECT_DIR, ".env"))
 
-from skills.crypto.indicators import bollinger  # noqa: E402
-from skills.stocks.desk_policy import is_risk_off  # noqa: E402
+from jarvis_markets.crypto.indicators import bollinger  # noqa: E402
+from jarvis_markets.stocks.desk_policy import is_risk_off  # noqa: E402
 
 ISS = "https://iss.moex.com/iss/engines/stock/markets"
 CACHE_DIR = Path(os.environ.get("TMPDIR", "/tmp")) / "jarvis_bt"
@@ -124,8 +124,8 @@ def fetch_dividends(tickers: list[str], start: date, till: date, refresh: bool) 
     cache = CACHE_DIR / f"divs_{start}_{till}_{'-'.join(sorted(tickers))}.json"
     if cache.exists() and not refresh and time.time() - cache.stat().st_mtime < 24 * 3600:
         return json.loads(cache.read_text())
-    from skills.stocks import StocksSkill
-    from skills.stocks.common import _quotation_to_float
+    from jarvis_markets.stocks import StocksSkill
+    from jarvis_markets.stocks.common import _quotation_to_float
 
     skill = StocksSkill()
     if not skill._token:

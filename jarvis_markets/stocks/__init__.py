@@ -1,5 +1,5 @@
 # skills/stocks/__init__.py
-# Публичный фасад: from skills.stocks import StocksSkill.
+# Публичный фасад: from jarvis_markets.stocks import StocksSkill.
 
 from .common import (
     _BOUGHT_PATH,

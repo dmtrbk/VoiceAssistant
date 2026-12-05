@@ -60,7 +60,7 @@ def reset() -> DeskSettings:
 
 def status_line() -> str:
     """Спот — архив/мониторинг. Основной контур — linear (см. linear.status_line)."""
-    from skills.crypto.common import read_btc_dip, read_second_pocket_legs
+    from jarvis_markets.crypto.common import read_btc_dip, read_second_pocket_legs
 
     data = current()
     parts = ["Спот архив"]

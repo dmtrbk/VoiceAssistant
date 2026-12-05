@@ -21,9 +21,6 @@ from .movie_skill import MovieSkill
 from .music_search import MusicSearchSkill
 from .assistant_settings import AssistantSettingsSkill
 from .home_assistant import HomeAssistantSkill
-from .stocks import StocksSkill
-from .crypto import CryptoSkill
-from .crypto_brief import CryptoBriefSkill
 from .image_gen import ImageGenSkill
 from .wikipedia import WikipediaSkill
 from .site_apps import SiteAppsSkill
@@ -50,9 +47,6 @@ jokes_skill = JokesAndFactsSkill()
 games_skill = GamesAndRandomSkill()
 assistant_settings_skill = AssistantSettingsSkill()
 home_assistant_skill = HomeAssistantSkill()
-stocks_skill = StocksSkill()
-crypto_skill = CryptoSkill()
-crypto_brief_skill = CryptoBriefSkill()
 image_gen_skill = ImageGenSkill()
 wikipedia_skill = WikipediaSkill()
 site_apps_skill = SiteAppsSkill()
@@ -60,7 +54,8 @@ browser_media_skill = BrowserMediaSkill()
 
 # Приоритет: узкие навыки, затем NLU (прощание / монетка), затем Groq.
 # Мелкий разговор (привет, как дела) не в NLU — его забирает Groq.
-ALL_SKILLS = [
+# Акции и крипта сюда не входят: их вставляет plugin_host, и только если торговля включена.
+_CORE_SKILLS = [
     restart_skill,
     assistant_settings_skill,
     pentagon_skill,
@@ -70,9 +65,6 @@ ALL_SKILLS = [
     weather_skill,
     datetime_skill,
     wikipedia_skill,  # «что такое» до поиска, системы и Groq
-    crypto_brief_skill,  # «разбери крипту» раньше короткой сводки
-    crypto_skill,  # до акций, чтобы «биткоин» не уходил в Мосбиржу
-    stocks_skill,  # до поиска и Groq, чтобы котировки не выдумывались
     games_skill,
     jokes_skill,
     image_gen_skill,  # до Groq и поиска, чтобы «нарисуй» не уходило в чат
@@ -90,3 +82,54 @@ ALL_SKILLS = [
     local_nlu_skill,
     ai_chat_skill,
 ]
+
+_TRADING_ATTRS = {
+    "crypto_brief_skill": "crypto_brief",
+    "crypto_skill": "crypto",
+    "stocks_skill": "stocks",
+}
+
+
+def _compose_skills() -> list:
+    """Разбор крипты, крипта, акции — сразу после википедии, до игр и поиска."""
+    from plugin_host import trading_skills
+
+    extra = trading_skills()
+    if not extra:
+        return list(_CORE_SKILLS)
+    at = _CORE_SKILLS.index(wikipedia_skill) + 1
+    return _CORE_SKILLS[:at] + list(extra) + _CORE_SKILLS[at:]
+
+
+class _SkillsView:
+    """Список навыков на каждый проход роутера: тумблер торговли виден без перезапуска."""
+
+    def __iter__(self):
+        return iter(_compose_skills())
+
+    def __len__(self):
+        return len(_compose_skills())
+
+    def __getitem__(self, index):
+        return _compose_skills()[index]
+
+    def __contains__(self, value):
+        return value in _compose_skills()
+
+    def index(self, value, start=0, stop=None):
+        skills = _compose_skills()
+        if stop is None:
+            return skills.index(value, start)
+        return skills.index(value, start, stop)
+
+
+ALL_SKILLS = _SkillsView()
+
+
+def __getattr__(name):
+    skill_id = _TRADING_ATTRS.get(name)
+    if skill_id is None:
+        raise AttributeError(f"module 'skills' has no attribute {name!r}")
+    from plugin_host import markets_skill
+
+    return markets_skill(skill_id)

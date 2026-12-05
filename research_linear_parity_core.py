@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Parity: research backtest path vs skills.crypto.linear.strategy_core на тех же OHLC.
+"""Parity: research backtest path vs jarvis_markets.crypto.linear.strategy_core на тех же OHLC.
 
 Прогоняет Core-2 S0 (+H1+H2+TP2.5R, rolling_4320) двумя путями фичей/сигнала
 и сверяет список (symbol, side, bar_ts, limit, sl, tp).
@@ -18,7 +18,7 @@ from research_linear_diag_ablation_v2 import (
     load_ohlc,
     try_signal,
 )
-from skills.crypto.linear.strategy_core import (
+from jarvis_markets.crypto.linear.strategy_core import (
     StrategyParams,
     build_features as core_build,
     signal_at_bar,

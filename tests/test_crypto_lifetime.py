@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from skills.crypto import journal as crypto_journal
+from jarvis_markets.crypto import journal as crypto_journal
 
 
 class TestCryptoLifetime(unittest.TestCase):
@@ -92,7 +92,7 @@ class TestCryptoLifetime(unittest.TestCase):
         self.assertEqual(crypto_journal.read_lifetime_pnl(self.path), 7.5)
 
     def test_keeps_more_than_two_hundred_trades(self):
-        from skills.crypto import common as crypto_common
+        from jarvis_markets.crypto import common as crypto_common
 
         self.assertGreaterEqual(crypto_common._TRADE_HISTORY_KEEP, 5000)
         trades = [
@@ -235,7 +235,7 @@ class TestCryptoLifetime(unittest.TestCase):
                 calls.append((start, end))
                 return {"result": {"list": [], "nextPageCursor": ""}}
 
-        with mock.patch("skills.crypto.journal.time.time", return_value=now_ms / 1000.0):
+        with mock.patch("jarvis_markets.crypto.journal.time.time", return_value=now_ms / 1000.0):
             rows = _Fake()._spot_fill_history(start_ms)
 
         self.assertEqual(rows, [])

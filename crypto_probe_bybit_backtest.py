@@ -19,7 +19,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from skills.crypto import desk_policy as P
+from jarvis_markets.crypto import desk_policy as P
 
 YEKT = timezone(timedelta(hours=5))
 API = "https://api.bybit.com/v5/market"

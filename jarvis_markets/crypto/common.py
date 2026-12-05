@@ -829,7 +829,7 @@ def upsert_second_pocket_leg(
     coin = _normalize_ticker(str(ticker or ""))
     if not coin or float(qty or 0) <= 0 or float(entry or 0) <= 0:
         return False
-    from skills.crypto.desk_policy import pocket_from_probe_max
+    from jarvis_markets.crypto.desk_policy import pocket_from_probe_max
 
     limit = int(pocket_from_probe_max() if max_legs is None else max_legs)
     legs = read_second_pocket_legs(path)
@@ -1215,7 +1215,7 @@ def write_probe(
     if clear_arm:
         arms = []
     if keep_arm:
-        from skills.crypto.desk_policy import PROBE_MAX_LEGS
+        from jarvis_markets.crypto.desk_policy import PROBE_MAX_LEGS
 
         arms = [arm for arm in arms if arm["ticker"] != arm_name]
         if len(legs) + len(arms) < int(PROBE_MAX_LEGS):

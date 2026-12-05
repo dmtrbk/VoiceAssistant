@@ -81,6 +81,8 @@ STT_MODE_KEY = "stt_mode"
 WIDGET_FORM_KEY = "widget_form"
 PERSONA_PRESET_KEY = "persona_preset"
 CURSOR_TELEGRAM_KEY = "cursor_telegram"
+MARKETS_KEY = "markets_plugin"
+MARKET_SKILL_IDS = frozenset({"stocks", "crypto", "crypto_brief"})
 _CURSOR_COMM = frozenset({"cursor", "cursor-bin"})
 
 # GUI-поток читает очередь и открывает окно. Голос только кладёт «open».
@@ -97,6 +99,8 @@ _stt_mode = ""
 _widget_form = ""
 _persona_preset = ""
 _cursor_telegram = False
+# None — вывести из тумблеров акций/крипты (старые конфиги без ключа).
+_markets_flag: bool | None = None
 _loaded = False
 _SKILL_MAP: dict[str, Any] | None = None
 
@@ -225,9 +229,6 @@ def _skill_map() -> dict[str, Any]:
         web_search_skill,
         xiaomi_bulb_skill,
         home_assistant_skill,
-        stocks_skill,
-        crypto_skill,
-        crypto_brief_skill,
         image_gen_skill,
         wikipedia_skill,
         site_apps_skill,
@@ -248,9 +249,6 @@ def _skill_map() -> dict[str, Any]:
         "telegram": telegram_skill,
         "pentagon": pentagon_skill,
         "home_assistant": home_assistant_skill,
-        "stocks": stocks_skill,
-        "crypto": crypto_skill,
-        "crypto_brief": crypto_brief_skill,
         "image_gen": image_gen_skill,
         "wikipedia": wikipedia_skill,
         "site_apps": site_apps_skill,
@@ -278,6 +276,8 @@ def _persist() -> None:
         snapshot[WIDGET_FORM_KEY] = _widget_form or "orb"
         snapshot[PERSONA_PRESET_KEY] = _persona_preset
         snapshot[CURSOR_TELEGRAM_KEY] = bool(_cursor_telegram)
+        if _markets_flag is not None:
+            snapshot[MARKETS_KEY] = bool(_markets_flag)
     try:
         _write_json_atomic(CONFIG_PATH, snapshot)
     except Exception as exc:
@@ -286,7 +286,7 @@ def _persist() -> None:
 
 def reload_from_disk() -> dict[str, bool]:
     """Читает skills_enabled.json. Нет ключа — навык включён."""
-    global _enabled, _auto_trade, _voice_trade, _crypto_auto_trade, _crypto_voice_trade, _groq_model, _stt_mode, _widget_form, _persona_preset, _cursor_telegram
+    global _enabled, _auto_trade, _voice_trade, _crypto_auto_trade, _crypto_voice_trade, _groq_model, _stt_mode, _widget_form, _persona_preset, _cursor_telegram, _markets_flag
     flags = {sid: True for sid, _title, _hint in OPTIONAL_SKILLS}
     auto_trade = _env_auto_trade_default()
     voice_trade = _env_voice_trade_default()
@@ -297,6 +297,7 @@ def reload_from_disk() -> dict[str, bool]:
     widget_form = "orb"
     persona_preset = _env_persona_preset_default()
     cursor_telegram = False
+    markets_flag: bool | None = None
     # Ключи в JSON важнее пустых TINKOFF_* / GROQ_MODEL.
     if os.path.exists(CONFIG_PATH):
         try:
@@ -328,6 +329,8 @@ def reload_from_disk() -> dict[str, bool]:
                     persona_preset = normalize_persona_preset(str(raw[PERSONA_PRESET_KEY] or ""))
                 if CURSOR_TELEGRAM_KEY in raw:
                     cursor_telegram = bool(raw[CURSOR_TELEGRAM_KEY])
+                if MARKETS_KEY in raw:
+                    markets_flag = bool(raw[MARKETS_KEY])
         except Exception as exc:
             logging.error("[Настройки] Не удалось прочитать %s: %s", CONFIG_PATH, exc)
     with _lock:
@@ -341,6 +344,7 @@ def reload_from_disk() -> dict[str, bool]:
         _widget_form = widget_form
         _persona_preset = persona_preset
         _cursor_telegram = cursor_telegram
+        _markets_flag = markets_flag
     return dict(flags)
 
 
@@ -348,6 +352,45 @@ def get_flags() -> dict[str, bool]:
     _ensure_loaded()
     with _lock:
         return dict(_enabled)
+
+
+def register_optional_skill(skill_id: str, skill: Any) -> None:
+    """Плагин торговли регистрирует свои навыки, ядро их не импортирует."""
+    if skill_id not in OPTIONAL_IDS:
+        return
+    _skill_map()[skill_id] = skill
+
+
+def is_markets_enabled() -> bool:
+    """Торговый плагин. Нет ключа — как раньше: включён, если включена биржа или крипта."""
+    _ensure_loaded()
+    with _lock:
+        if _markets_flag is not None:
+            return bool(_markets_flag)
+        return any(_enabled.get(sid, True) for sid in MARKET_SKILL_IDS)
+
+
+def set_markets_enabled(enabled: bool) -> bool:
+    """Тумблер «Торговля». Вкл — загрузить плагин из этого репозитория и поднять фон."""
+    global _markets_flag
+    _ensure_loaded()
+    with _lock:
+        _markets_flag = bool(enabled)
+    _persist()
+    from plugin_host import start_markets, stop_markets
+
+    if not enabled:
+        stop_markets()
+        logging.info("[Настройки] Торговля: выкл")
+        return True
+    if start_markets() is None:
+        with _lock:
+            _markets_flag = False
+        _persist()
+        logging.error("[Настройки] Торговый плагин не загрузился, тумблер вернул выкл.")
+        return False
+    logging.info("[Настройки] Торговля: вкл")
+    return True
 
 
 def skill_id_of(skill: Any) -> str | None:
@@ -448,7 +491,7 @@ def set_crypto_auto_trade(enabled: bool) -> None:
 
             crypto_skill.start_background()
         else:
-            from skills.crypto.linear.service import ensure_stopped
+            from jarvis_markets.crypto.linear.service import ensure_stopped
 
             ensure_stopped()
     except Exception as exc:

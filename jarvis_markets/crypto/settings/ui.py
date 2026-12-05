@@ -24,8 +24,8 @@ from PySide6.QtWidgets import (
 
 from theme_colors import current_palette, load_palette
 
-from skills.crypto.linear import settings_store as linear_store
-from skills.crypto.linear.settings_store import LinearSettings
+from jarvis_markets.crypto.linear import settings_store as linear_store
+from jarvis_markets.crypto.linear.settings_store import LinearSettings
 
 from . import store as spot_store
 
@@ -579,7 +579,7 @@ QSpinBox, QDoubleSpinBox, QLineEdit, QComboBox {{
             return
         linear_store.update(desk_enabled=checked)
         try:
-            from skills.crypto.linear.service import ensure_started, ensure_stopped
+            from jarvis_markets.crypto.linear.service import ensure_started, ensure_stopped
 
             if checked:
                 ensure_started()

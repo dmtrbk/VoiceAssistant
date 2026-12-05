@@ -8,11 +8,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from skills.crypto.linear.config import LinearConfig
-from skills.crypto.linear.journals import LinearJournals
-from skills.crypto.linear.paper_engine import PaperEngine
-from skills.crypto.linear.portfolio import PortfolioGuard
-from skills.crypto.linear.strategy_core import Signal
+from jarvis_markets.crypto.linear.config import LinearConfig
+from jarvis_markets.crypto.linear.journals import LinearJournals
+from jarvis_markets.crypto.linear.paper_engine import PaperEngine
+from jarvis_markets.crypto.linear.portfolio import PortfolioGuard
+from jarvis_markets.crypto.linear.strategy_core import Signal
 import pandas as pd
 
 
@@ -55,7 +55,7 @@ class TestLinearInfra(unittest.TestCase):
         self.assertTrue(hasattr(self.cfg, "fill_through_pct"))
         self.assertFalse(hasattr(self.cfg, "fills_through_pct"))
         # paper_engine обязан читать то же имя
-        import skills.crypto.linear.paper_engine as pe
+        import jarvis_markets.crypto.linear.paper_engine as pe
 
         src = Path(pe.__file__).read_text(encoding="utf-8")
         self.assertNotIn("fills_through_pct", src)
@@ -103,7 +103,7 @@ class TestLinearInfra(unittest.TestCase):
         self.assertFalse(core.portfolio.state.kill)
 
     def test_htf_rollup_from_15m_no_rest(self):
-        from skills.crypto.linear.desk_linear import LinearDesk, _15M, _BAR_MS
+        from jarvis_markets.crypto.linear.desk_linear import LinearDesk, _15M, _BAR_MS
 
         desk = LinearDesk(self.cfg)
         t0 = 1_700_000_000_000
@@ -140,7 +140,7 @@ class TestLinearInfra(unittest.TestCase):
         self.assertEqual(len(desk.ohlc["ZECUSDT"]["1h"]), 1)
 
     def test_bar_dedupe_mark_seen(self):
-        from skills.crypto.linear.desk_linear import LinearDesk
+        from jarvis_markets.crypto.linear.desk_linear import LinearDesk
 
         desk = LinearDesk(self.cfg)
         self.assertTrue(desk._mark_seen("ZECUSDT", "15m", 100))
@@ -151,7 +151,7 @@ class TestLinearInfra(unittest.TestCase):
 
     def test_gap_heal_16_bars_restores_continuity_and_ema(self):
         """TZ6: дыра 4h (16×15m) → gap-heal → непрерывность + EMA ≡ эталону без сигналов на старых."""
-        from skills.crypto.linear.desk_linear import LinearDesk, _15M, _BAR_MS
+        from jarvis_markets.crypto.linear.desk_linear import LinearDesk, _15M, _BAR_MS
 
         def rollup_all(df15: pd.DataFrame, period: int) -> pd.DataFrame:
             need = period // _15M
@@ -271,7 +271,7 @@ class TestLinearInfra(unittest.TestCase):
                 self.assertLess(abs(float(e_got) - float(e_ref)), 1e-12)
 
     def test_paper_book_atomic_core_shadow_roundtrip(self):
-        from skills.crypto.linear import paper_book_store as store
+        from jarvis_markets.crypto.linear import paper_book_store as store
 
         core = self._engine(shadow=False)
         shadow = self._engine(shadow=True)
@@ -307,9 +307,9 @@ class TestLinearInfra(unittest.TestCase):
 
     def test_gap_heal_applies_sl_on_healed_bars_no_backfill_signal(self):
         """Открытая paper-позиция + дыра → gap-heal закрывает по SL на доклеенном баре."""
-        from skills.crypto.linear.desk_linear import LinearDesk, _15M, _BAR_MS
-        from skills.crypto.linear.paper_engine import PaperPos
-        from skills.crypto.linear.strategy_core import Signal
+        from jarvis_markets.crypto.linear.desk_linear import LinearDesk, _15M, _BAR_MS
+        from jarvis_markets.crypto.linear.paper_engine import PaperPos
+        from jarvis_markets.crypto.linear.strategy_core import Signal
 
         desk = LinearDesk(self.cfg)
         desk._gap_heal_pause_sec = 0.0
@@ -381,8 +381,8 @@ class TestLinearInfra(unittest.TestCase):
 
     def test_funding_applies_to_all_open_symbols_same_slot(self):
         """TZ7: итерация tape.funding по 4 тикерам не должна глотать funding остальных."""
-        from skills.crypto.linear.paper_engine import PaperPos
-        from skills.crypto.linear.strategy_core import Signal
+        from jarvis_markets.crypto.linear.paper_engine import PaperPos
+        from jarvis_markets.crypto.linear.strategy_core import Signal
 
         eng = self._engine()
         slot = "2026-100-8"
@@ -433,7 +433,7 @@ class TestLinearInfra(unittest.TestCase):
 
     def test_replay_fill_on_ttl_bar_before_expire(self):
         """TZ7: на баре created+2×15m OHLC-fill до TTL (порядок on_bar → expire)."""
-        from skills.crypto.linear.desk_linear import LinearDesk, _15M
+        from jarvis_markets.crypto.linear.desk_linear import LinearDesk, _15M
 
         desk = LinearDesk(self.cfg)
         eng = self._engine()
@@ -474,7 +474,7 @@ class TestLinearInfra(unittest.TestCase):
 
     def test_signed_get_sends_sorted_query_params(self):
         """TZ7: signed GET передаёт params в алфавитном порядке (= подпись)."""
-        from skills.crypto.linear.bybit_rest import BybitRest
+        from jarvis_markets.crypto.linear.bybit_rest import BybitRest
 
         rest = BybitRest(testnet=False, api_key="k", api_secret="s")
         captured: dict = {}
@@ -506,8 +506,8 @@ class TestLinearInfra(unittest.TestCase):
 
     def test_live_reconcile_ttl_uses_closed_bar_not_open(self):
         """TZ7B: TTL в reconcile по closed_bar_ts (не текущему open) — 2 бара, не 1."""
-        from skills.crypto.linear.execution import LinearExecutor, LiveOrderState, closed_15m_bar_ts, _15M
-        from skills.crypto.linear.strategy_core import Signal
+        from jarvis_markets.crypto.linear.execution import LinearExecutor, LiveOrderState, closed_15m_bar_ts, _15M
+        from jarvis_markets.crypto.linear.strategy_core import Signal
 
         t0 = (1_700_000_000_000 // _15M) * _15M
         # «сейчас» = внутри бара t0+2×15m (второй бар жизни ещё открыт)
@@ -522,10 +522,10 @@ class TestLinearInfra(unittest.TestCase):
         self.assertGreaterEqual(now_open, expire)
 
         # smoke: expire_pendings с closed не трогает pending до 2-го закрытого
-        from skills.crypto.linear.bybit_rest import BybitRest
-        from skills.crypto.linear.account import AccountGuard
-        from skills.crypto.linear.instruments import InstrumentCache
-        from skills.crypto.linear.portfolio import PortfolioGuard
+        from jarvis_markets.crypto.linear.bybit_rest import BybitRest
+        from jarvis_markets.crypto.linear.account import AccountGuard
+        from jarvis_markets.crypto.linear.instruments import InstrumentCache
+        from jarvis_markets.crypto.linear.portfolio import PortfolioGuard
 
         rest = BybitRest(testnet=True, api_key="k", api_secret="s")
         cfg = self.cfg
@@ -554,11 +554,11 @@ class TestLinearInfra(unittest.TestCase):
 
     def test_live_place_entry_respects_portfolio_kill(self):
         """TZ7B: live вход блокируется PortfolioGuard (kill / max slots)."""
-        from skills.crypto.linear.execution import LinearExecutor
-        from skills.crypto.linear.bybit_rest import BybitRest
-        from skills.crypto.linear.account import AccountGuard
-        from skills.crypto.linear.instruments import InstrumentCache
-        from skills.crypto.linear.portfolio import PortfolioGuard
+        from jarvis_markets.crypto.linear.execution import LinearExecutor
+        from jarvis_markets.crypto.linear.bybit_rest import BybitRest
+        from jarvis_markets.crypto.linear.account import AccountGuard
+        from jarvis_markets.crypto.linear.instruments import InstrumentCache
+        from jarvis_markets.crypto.linear.portfolio import PortfolioGuard
 
         cfg = self.cfg
         cfg.paper = False
@@ -573,7 +573,7 @@ class TestLinearInfra(unittest.TestCase):
 
     def test_funding_interval_4h_ena_vs_8h_zec(self):
         """TZ9: ENA funding каждые 4ч, ZEC — только 0/8/16."""
-        from skills.crypto.linear.instruments import InstrumentCache, funding_due
+        from jarvis_markets.crypto.linear.instruments import InstrumentCache, funding_due
 
         def fake_get(path, params=None):
             return {

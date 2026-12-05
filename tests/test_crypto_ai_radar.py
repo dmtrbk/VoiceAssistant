@@ -7,8 +7,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-from skills.crypto.crypto_ai_radar import AIVerdict, CryptoAIRadar, _parse_json_object, radar_enabled
-from skills.crypto.settings import store as settings_store
+from jarvis_markets.crypto.crypto_ai_radar import AIVerdict, CryptoAIRadar, _parse_json_object, radar_enabled
+from jarvis_markets.crypto.settings import store as settings_store
 
 
 class TestCryptoAIRadar(unittest.TestCase):

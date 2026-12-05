@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest.mock import MagicMock, patch
 
-from skills.crypto import sentiment
+from jarvis_markets.crypto import sentiment
 
 
 class TestFearGreed(unittest.TestCase):
@@ -57,16 +57,16 @@ class TestFearGreed(unittest.TestCase):
         self.assertEqual(snap, {"value": 40, "label": "Fear"})
 
     def test_alloc_facts_includes_fng(self):
-        from skills.crypto.skill import CryptoSkill
+        from jarvis_markets.crypto.skill import CryptoSkill
 
         skill = CryptoSkill()
         with (
             patch.object(skill, "_api_key", ""),
             patch(
-                "skills.crypto.sentiment.fear_greed_line",
+                "jarvis_markets.crypto.sentiment.fear_greed_line",
                 return_value="Fear & Greed: 30 (Fear)",
             ),
-            patch("skills.crypto.journal.cooldown_tickers", return_value=set()),
+            patch("jarvis_markets.crypto.journal.cooldown_tickers", return_value=set()),
         ):
             text = skill._alloc_facts([])
         self.assertIn("Fear & Greed: 30 (Fear)", text)
