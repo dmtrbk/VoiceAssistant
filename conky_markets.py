@@ -1,5 +1,8 @@
-"""Совместимость: реализация в jarvis_markets.conky_markets."""
+"""Совместимость: реализация в пакете jarvis_markets."""
+import os
 import sys
+
+os.environ.setdefault("JARVIS_HOME", os.path.dirname(os.path.abspath(__file__)))
 
 import jarvis_markets.conky_markets as _impl
 

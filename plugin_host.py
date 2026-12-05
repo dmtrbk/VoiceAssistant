@@ -45,15 +45,31 @@ def _entry_point_class():
     return None
 
 
+def _assistant_root() -> str:
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _pin_home() -> None:
+    """Журналы остаются в каталоге ассистента, даже если пакет стоит в site-packages."""
+    if (os.getenv("JARVIS_HOME") or "").strip():
+        return
+    root = _assistant_root()
+    if os.path.isfile(os.path.join(root, "assistant.py")):
+        os.environ["JARVIS_HOME"] = root
+
+
 def _install_markets() -> bool:
-    """Ставит пакет, если его нет. Пустой spec и есть pyproject рядом — этот репозиторий."""
+    """Ставит пакет, если его нет. По умолчанию — соседний каталог ../jarvis-markets."""
     spec = (os.getenv("JARVIS_MARKETS_SPEC") or "").strip()
     if not spec:
-        root = os.path.dirname(os.path.abspath(__file__))
-        if not os.path.isfile(os.path.join(root, "pyproject.toml")):
-            logging.error("[Плагин] Нет JARVIS_MARKETS_SPEC и нет pyproject.toml.")
+        sibling = os.path.abspath(os.path.join(_assistant_root(), "..", "jarvis-markets"))
+        if not os.path.isfile(os.path.join(sibling, "pyproject.toml")):
+            logging.error(
+                "[Плагин] Нет JARVIS_MARKETS_SPEC и нет %s.",
+                sibling,
+            )
             return False
-        spec = root
+        spec = sibling
     logging.info("[Плагин] Устанавливаю торговлю: %s", spec)
     if spec.startswith("git+") or "://" in spec:
         cmd = [sys.executable, "-m", "pip", "install", spec]
@@ -73,6 +89,7 @@ def ensure_markets():
     with _lock:
         if _markets is not None:
             return _markets
+        _pin_home()
         plug_cls = _plugin_class() or _entry_point_class()
         if plug_cls is None and _install_markets():
             plug_cls = _plugin_class() or _entry_point_class()
