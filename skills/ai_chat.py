@@ -264,7 +264,11 @@ class AIChatSkill(BaseSkill):
                 try:
                     with open(self.persona_config_path, "r", encoding="utf-8") as f:
                         config = json.load(f)
-                        self.persona_prompt = config.get("persona_prompt", default_persona)
+                        # Законы и на запасном пути: файл характера пишет человек,
+                        # а get_preset_prompt здесь уже не отработал.
+                        self.persona_prompt = prepend_to_prompt(
+                            config.get("persona_prompt", default_persona)
+                        )
                 except Exception:
                     self.persona_prompt = default_persona
 

@@ -107,12 +107,25 @@ class PhraseAudioBuffer:
             self._has_speech = False
 
 
+WHISPER_MIN_TIMEOUT = 4.0
+WHISPER_MAX_TIMEOUT = 12.0
+WHISPER_TIMEOUT_PER_SEC = 0.6
+
+
+def whisper_timeout(pcm_len: int, sample_rate: int = 16000) -> float:
+    """Фиксированные 4 с рвали длинные реплики: буфер копит до 15 с звука,
+    а откат на Vosk как раз на длинных фразах даёт кашу вместо текста."""
+    audio_sec = pcm_len / float(sample_rate * 2) if sample_rate > 0 else 0.0
+    scaled = WHISPER_MIN_TIMEOUT + audio_sec * WHISPER_TIMEOUT_PER_SEC
+    return min(WHISPER_MAX_TIMEOUT, scaled)
+
+
 def transcribe_groq_whisper(
     pcm_bytes: bytes,
     sample_rate: int = 16000,
     model: str = "whisper-large-v3-turbo",
     language: str = "ru",
-    timeout: float = 4.0,
+    timeout: Optional[float] = None,
 ) -> Optional[str]:
     """
     Отправляет аудио в облачный Groq Whisper API.
@@ -122,6 +135,9 @@ def transcribe_groq_whisper(
     min_bytes = int(sample_rate * 2 * 0.35)
     if not pcm_bytes or len(pcm_bytes) < min_bytes:
         return None
+
+    if timeout is None:
+        timeout = whisper_timeout(len(pcm_bytes), sample_rate=sample_rate)
 
     try:
         from skills.groq_client import get_client

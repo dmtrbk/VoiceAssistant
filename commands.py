@@ -43,6 +43,15 @@ from runtime_state import bump_speak_epoch, stop_extra_tts, voice_interrupt
 def _noop_speak(_text: str) -> None:
     return None
 
+
+# Окно чата: формат как у CLI, но ответ никуда не озвучивается. Сессию голоса
+# и память повтора оно трогать не должно — «стоп» в переписке не усыпляет Джарвиса.
+SILENT_CHANNELS = frozenset({"chat"})
+
+
+def _touches_voice_session(channel: str) -> bool:
+    return channel != "voice" and channel not in SILENT_CHANNELS
+
 _ROUTER_LOCK = threading.Lock()
 _EXEC_LOCK = threading.Lock()
 
@@ -73,7 +82,7 @@ def _match_narrow_skill(context: RequestContext):
 
 def _hush_remote_speech(text: str, channel: str) -> None:
     """Telegram/CLI: сразу гасим Piper, даже если фразу потом заберёт игра."""
-    if channel == "voice":
+    if not _touches_voice_session(channel):
         return
     if is_emergency_stop(text):
         bump_speak_epoch()
@@ -96,7 +105,7 @@ def _hush_remote_speech(text: str, channel: str) -> None:
 
 def _channel_session_command(text: str, speak_callback, channel: str) -> bool | None:
     """Стоп / замолчи / спать для CLI и Telegram. Голос это делает в цикле Vosk."""
-    if channel == "voice":
+    if not _touches_voice_session(channel):
         return None
     if is_emergency_stop(text):
         if is_in_context():
@@ -129,6 +138,10 @@ def execute(
     skip_early: голос уже разобрал паузу / «что?» / кашу в цикле Vosk.
     """
     text = text.lower().strip()
+    # До _EXEC_LOCK и до разбора диалога: иначе «стоп» ждёт конца того ответа,
+    # который он обязан прервать, а pending-дописка успевает испортить фразу.
+    _hush_remote_speech(text, channel)
+
     if not skip_early:
         early = early_dialogue_turn(text)
         if early is not None:
@@ -180,8 +193,6 @@ def _execute_unlocked(
     channel: str = "voice",
     alert_speak=None,
 ) -> bool:
-    _hush_remote_speech(text, channel)
-
     # 1. Если активен интерактивный контекст (игра, опрос, подтверждение)
     if is_in_context():
         handled, should_sleep = handle_context_input(text, speak_callback)
@@ -257,6 +268,14 @@ def _run_skill(skill, context: RequestContext) -> None:
         skill.execute(context)
     except Exception as e:
         logging.error(f"[Маршрутизатор] Ошибка при выполнении навыка {skill.__class__.__name__}: {e}")
+        # Молчание неотличимо от «не расслышал»: сессия истечёт, а хозяин не узнает о сбое.
+        # alert_speak, а не context.speak: у быстрых команд озвучка заглушена.
+        notify = context.alert_speak or context.speak
+        if notify is not None:
+            try:
+                notify("Не вышло.")
+            except Exception:
+                pass
 
 
 def _record_skill_exchange(skill, user_text: str, spoken: list[str]) -> None:
@@ -282,7 +301,7 @@ def _dispatch_single(
     def capturing_speak(reply_text: str) -> None:
         if reply_text:
             spoken.append(str(reply_text))
-            if channel != "voice":
+            if _touches_voice_session(channel):
                 remember_spoken(str(reply_text))
         speak_callback(reply_text)
 

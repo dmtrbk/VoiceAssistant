@@ -38,6 +38,28 @@ class TestTriggers(unittest.TestCase):
         self.assertTrue(is_quick_command("пауза"))
         self.assertFalse(is_quick_command("расскажи анекдот"))
 
+    def test_quick_command_allows_service_words(self):
+        for phrase in (
+            "сделай громче",
+            "чуть тише",
+            "следующий трек пожалуйста",
+            "давай дальше",
+            "выключи музыку",
+            "громкость плюс",
+        ):
+            self.assertTrue(is_quick_command(phrase), phrase)
+
+    def test_quick_command_needs_whole_phrase(self):
+        # Ответ быстрой команды глушится, поэтому содержательная фраза
+        # со словом-триггером внутри быстрой быть не должна.
+        for phrase in (
+            "а что там дальше с погодой",
+            "расскажи что было дальше",
+            "найди трек группы кино",
+            "перемотай назад на десять секунд",
+        ):
+            self.assertFalse(is_quick_command(phrase), phrase)
+
     def test_compound_split(self):
         parts = split_quick_compound("следующий трек и громче")
         self.assertEqual(len(parts), 2)

@@ -157,6 +157,22 @@ class TestShutdownConfirmation(unittest.TestCase):
         self.assertEqual(self.spoken[-1], "Выключаю.")
         self.assertFalse(is_in_context())
 
+    def test_casual_agreement_does_not_shut_down(self):
+        # Выключение необратимо: «точно» и «конечно» из разговора рядом с машиной
+        # попадают в окно подтверждения, но ответом считаться не должны.
+        for phrase in ("точно", "конечно", "верно", "ага", "давай"):
+            with (
+                patch("skills.system.time.sleep"),
+                patch("skills.system.subprocess.Popen") as popen,
+            ):
+                self.spoken.clear()
+                self._ask_shutdown(popen)
+                handled, _sleep = handle_context_input(phrase, self.spoken.append)
+
+            popen.assert_not_called()
+            self.assertFalse(handled, phrase)
+            self.assertEqual(self.spoken[-1], "Отменил.", phrase)
+
     def test_no_cancels(self):
         with (
             patch("skills.system.time.sleep"),

@@ -9,7 +9,8 @@ import time
 from context_manager import push_context
 from skills.base import BaseSkill, RequestContext
 from skills.security import set_display_power
-from skills.text_utils import has_any_word, has_word
+from skills.text_utils import has_word
+from triggers import normalize_utterance
 from window_control import (
     close_all_windows,
     close_focused_window,
@@ -35,8 +36,21 @@ _DISPLAY_ON_RE = re.compile(
 )
 
 
-_SHUTDOWN_YES = ("да", "ага", "давай", "выключай", "подтверждаю", "точно", "конечно", "верно")
-_SHUTDOWN_NO = ("нет", "не", "отставить", "погоди", "подожди")
+# Выключение необратимо, поэтому ответ принимаем только целой фразой и только
+# однозначный. «точно», «конечно», «верно», «ага» убраны: звучат в обычном
+# разговоре рядом с машиной и успевают попасть в 20-секундное окно подтверждения.
+_SHUTDOWN_YES = frozenset({"да", "да выключай", "выключай", "подтверждаю"})
+_SHUTDOWN_NO = frozenset({"нет", "не", "не надо", "отставить", "отмена", "погоди", "подожди"})
+
+
+def _shutdown_answer(text: str) -> str | None:
+    """yes | no | None, где None — не ответ, а новая команда."""
+    cleaned = normalize_utterance(text)
+    if cleaned in _SHUTDOWN_YES:
+        return "yes"
+    if cleaned in _SHUTDOWN_NO:
+        return "no"
+    return None
 
 
 def is_shutdown_text(text: str) -> bool:
@@ -49,7 +63,8 @@ def is_shutdown_text(text: str) -> bool:
 
 def confirm_shutdown(text: str, speak) -> tuple[bool, bool]:
     """Ответ на «Точно выключить компьютер?». Гасим машину только по явному «да»."""
-    if has_any_word(text, _SHUTDOWN_YES):
+    answer = _shutdown_answer(text)
+    if answer == "yes":
         logging.info("[Система] Выключение подтверждено.")
         speak("Выключаю.")
         time.sleep(1)
@@ -58,7 +73,7 @@ def confirm_shutdown(text: str, speak) -> tuple[bool, bool]:
 
     logging.info("[Система] Выключение отменено: '%s'", text)
     speak("Отменил.")
-    if has_any_word(text, _SHUTDOWN_NO):
+    if answer == "no":
         return True, True
     # Сказали не «нет», а новую команду — отдаём её навыкам, а не съедаем.
     return False, True

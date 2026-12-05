@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 
 from cursor_bridge import ask_cursor, telegram_chunks
 from cursor_sdk import CursorAgentError
+from robotics_laws import LAW_0
 import telegram_listener
 
 
@@ -15,7 +16,7 @@ class TestCursorTelegram(unittest.TestCase):
         with patch.dict("os.environ", {"CURSOR_API_KEY": ""}, clear=False):
             self.assertEqual(ask_cursor("привет"), "В .env нет CURSOR_API_KEY.")
 
-    def test_resume_sends_follow_up_without_preamble(self):
+    def test_resume_repeats_laws_without_persona_preamble(self):
         agent = MagicMock()
         agent.agent_id = "agent-1"
         run = MagicMock()
@@ -37,7 +38,9 @@ class TestCursorTelegram(unittest.TestCase):
         resume.assert_called_once()
         create.assert_not_called()
         sent = agent.send.call_args.args[0]
-        self.assertEqual(sent, "ещё раз")
+        self.assertTrue(sent.endswith("ещё раз"))
+        self.assertNotIn("Ты отвечаешь хозяину в Telegram", sent)
+        self.assertIn(LAW_0, sent)
         save.assert_called_with("agent-1")
 
     def test_resume_failure_starts_a_new_chat(self):

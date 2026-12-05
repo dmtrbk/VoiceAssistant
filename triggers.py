@@ -93,8 +93,36 @@ def _contains_any(text: str, phrases) -> bool:
     return False
 
 
+# Служебное окружение быстрой команды: обращение, вежливость, глагол-связка.
+# Всё остальное делает фразу содержательной — её ответ нужно озвучить.
+_QUICK_GLUE = {
+    "а", "и", "ну", "там", "на",
+    "давай", "пожалуйста",
+    "сделай", "поставь", "переключи", "крути",
+    "чуть", "чуть-чуть", "немного", "еще",
+    "звук", "громкость", "музыка", "музыку", "музыки",
+}
+
+
+def _strip_quick_triggers(lowered: str) -> str:
+    for phrase in sorted(QUICK_TRIGGERS, key=len, reverse=True):
+        needle = normalize_utterance(phrase)
+        if not needle:
+            continue
+        if " " in needle:
+            lowered = lowered.replace(needle, " ")
+        else:
+            lowered = re.sub(rf"(?<![\w-]){re.escape(needle)}(?![\w-])", " ", lowered)
+    return lowered
+
+
 def is_quick_command(text: str) -> bool:
-    return _contains_any(text, QUICK_TRIGGERS)
+    """Фраза целиком про плеер и громкость: её ответ глушат, поэтому одного
+    совпадения слова мало — «что там дальше с погодой» быстрой командой не считаем."""
+    lowered = normalize_utterance(text)
+    if not _contains_any(lowered, QUICK_TRIGGERS):
+        return False
+    return all(word in _QUICK_GLUE for word in _strip_quick_triggers(lowered).split())
 
 
 def is_emergency_stop(text: str) -> bool:

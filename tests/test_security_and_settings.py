@@ -17,6 +17,21 @@ from skills.assistant_settings import AssistantSettingsSkill
 from skills.base import RequestContext
 
 
+class TestSecretsInLogs(unittest.TestCase):
+    def test_telegram_token_is_redacted(self):
+        """requests кладёт URL в текст исключения, а токен стоит прямо в пути."""
+        from skills.utils import redact_secrets
+
+        token = "123456789:AAFAKE-TokenDoNotUse_abcdef"
+        with patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": token}):
+            message = redact_secrets(
+                f"HTTPSConnectionPool(host='api.telegram.org', port=443): "
+                f"Max retries exceeded with url: /bot{token}/sendMessage"
+            )
+        self.assertNotIn(token, message)
+        self.assertIn("/bot***/sendMessage", message)
+
+
 class TestSecurityAndSettings(unittest.TestCase):
     def test_security_arm_disarm(self):
         sec = SecuritySkill()

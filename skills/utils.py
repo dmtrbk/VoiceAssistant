@@ -11,6 +11,15 @@ def telegram_configured() -> bool:
     return bool(token and chat_id)
 
 
+def redact_secrets(value) -> str:
+    """Токен бота стоит в пути URL, а requests кладёт URL в текст исключения."""
+    text = str(value)
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip('"\'').strip()
+    if token:
+        text = text.replace(token, "***")
+    return text
+
+
 def _execute_telegram_send(text: str, photo_path: str = None) -> bool:
     """Внутренний синхронный метод для отправки запроса в Telegram."""
     # Считываем переменные и принудительно очищаем их от лишних кавычек и пробелов
@@ -50,7 +59,7 @@ def _execute_telegram_send(text: str, photo_path: str = None) -> bool:
         return False
 
     except Exception as e:
-        logging.error(f"[Telegram] Не удалось связаться с сервером Telegram: {e}")
+        logging.error("[Telegram] Не удалось связаться с сервером Telegram: %s", redact_secrets(e))
         return False
 
 

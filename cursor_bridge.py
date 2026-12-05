@@ -13,11 +13,15 @@ _ID_PATH = os.path.join(_PROJECT_DIR, "cursor_telegram_agent.json")
 _MODEL = (os.getenv("CURSOR_MODEL") or "composer-2.5").strip() or "composer-2.5"
 _MAX_CHARS = 4000
 
-def _first_prompt() -> str:
+def _laws_block() -> str:
     from robotics_laws import prompt_block
 
+    return f"{prompt_block()}\n\n"
+
+
+def _first_prompt() -> str:
     return (
-        f"{prompt_block()}\n\n"
+        f"{_laws_block()}"
         "Ты отвечаешь хозяину в Telegram. Пиши по-русски, коротко, как сообщение в чат. "
         "Репозиторий — этот проект. Если просят изменить код — меняй. "
         "Если это вопрос или разговор — ответь текстом и не трогай файлы.\n\n"
@@ -106,7 +110,9 @@ def ask_cursor(text: str) -> str:
 
     agent_id = _load_agent_id()
     first = _first_prompt()
-    prompt = (first + clean) if not agent_id else clean
+    # Законы в каждом ходе, характер — только в первом: агент правит файлы проекта,
+    # а его контекст переживает перезапуски и компактизацию не целиком.
+    prompt = (first + clean) if not agent_id else (_laws_block() + clean)
     try:
         reply = _once(prompt, key, agent_id)
     except CursorAgentError as exc:

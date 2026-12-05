@@ -185,12 +185,14 @@ def clear_audio_queue():
 
 
 def _reset_recognizer(recognizer) -> None:
+    # Буфер чистим и без распознавателя: Telegram и CLI зовут стоп с recognizer=None,
+    # иначе хвост отменённой фразы приедет в Whisper вместе со следующей.
+    if phrase_audio_buffer is not None:
+        phrase_audio_buffer.clear()
     if recognizer is None:
         return
     with recognizer_lock:
         recognizer.Reset()
-    if phrase_audio_buffer is not None:
-        phrase_audio_buffer.clear()
 
 
 def _strip_wake(text: str, wake: str | None) -> str:

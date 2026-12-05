@@ -222,14 +222,24 @@ def push_context(
 def pop_context(
     call_on_exit: bool = True,
     speak_callback: Optional[Callable[[str], None]] = None,
+    expected: Optional[DialogContext] = None,
 ) -> Optional[DialogContext]:
     """
     Снимает верхний контекст со стека и возвращает родительский (если есть).
+    expected: снимать, только если на вершине именно он. Обработчик шага работает
+    без замка и успевает положить вложенный контекст — иначе снимется не тот.
     """
     global _context_stack
     with _ctx_lock:
         if not _context_stack:
             return None
+        if expected is not None and _context_stack[-1] is not expected:
+            logger.info(
+                "[Контекст] Pop пропущен: на вершине '%s', шаг закрывал '%s'.",
+                _context_stack[-1].name,
+                expected.name,
+            )
+            return _context_stack[-1]
         popped = _context_stack.pop()
         logger.info("[Контекст] Pop контекста: '%s' (осталось в стеке: %d)", popped.name, len(_context_stack))
         parent = _context_stack[-1] if _context_stack else None
@@ -381,11 +391,11 @@ def handle_context_input(
         if isinstance(result, tuple) and len(result) == 2:
             handled, should_close = result
             if should_close:
-                pop_context(call_on_exit=False)
+                pop_context(call_on_exit=False, expected=ctx)
             return bool(handled), False
 
         if result is True:
-            pop_context(call_on_exit=False)
+            pop_context(call_on_exit=False, expected=ctx)
             return True, False
 
         if result is False:
@@ -398,6 +408,6 @@ def handle_context_input(
 
     except Exception as exc:
         logger.error("[Контекст] Ошибка обработки контекста '%s': %s", ctx.name, exc)
-        pop_context(call_on_exit=False)
+        pop_context(call_on_exit=False, expected=ctx)
         speak_callback("Ошибка.")
         return True, False

@@ -175,7 +175,7 @@ QPushButton#chatSend:disabled {{
         try:
             import commands
 
-            commands.execute(text, speak_cb, channel="cli")
+            commands.execute(text, speak_cb, channel="chat")
         except Exception as exc:
             logging.warning("[Chat] Ошибка маршрутизатора: %s", exc)
             replies.append("Не удалось обработать сообщение.")

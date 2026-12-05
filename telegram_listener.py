@@ -11,6 +11,7 @@ import threading
 import requests
 from dotenv import load_dotenv
 from commands import execute as execute_command
+from skills.utils import redact_secrets
 
 load_dotenv()
 
@@ -66,7 +67,7 @@ def send_reply(chat_id: str, text: str):
                 timeout=10,
             )
     except Exception as e:
-        logging.error(f"[Telegram] Ошибка отправки сообщения: {e}")
+        logging.error("[Telegram] Ошибка отправки сообщения: %s", redact_secrets(e))
 
 
 def dispatch_telegram_text(text: str, chat_id: str) -> None:
@@ -168,7 +169,7 @@ def run_telegram_listener():
         except requests.Timeout:
             logging.debug("[Telegram] long poll без обновлений, жду дальше.")
         except Exception as e:
-            logging.error(f"[Telegram Error]: {e}")
+            logging.error("[Telegram Error]: %s", redact_secrets(e))
             time.sleep(5)
 
 
