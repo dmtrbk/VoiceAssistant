@@ -38,6 +38,7 @@ START_CAP = 160.0
 class Cfg:
     name: str
     btc_filter: bool = True
+    btc_trend_4h: bool = False  # paper parity: BTC EMA20_4h vs EMA50_4h gate
     entry_mode: str = "maker"  # maker|taker
     # H1
     h1a_4h: bool = False
@@ -324,27 +325,40 @@ def try_signal(df: pd.DataFrame, i: int, btc_df: pd.DataFrame | None, cfg: Cfg) 
         if er4 < thr:
             return None
 
-    # BTC filter
-    if cfg.btc_filter and btc_df is not None:
+    # BTC filter + btc_trend_4h (paper parity with strategy_core)
+    if (cfg.btc_filter or cfg.btc_trend_4h) and btc_df is not None:
         ts = int(row["ts"])
         b = btc_df[btc_df["ts"] <= ts].tail(1)
-        if not b.empty:
+        if b.empty:
+            if cfg.btc_trend_4h:
+                return None
+        else:
             br = b.iloc[0]
-            h1c = float(br.get("1h_close", br.get("h1_close", float("nan"))))
-            h1o = float(br.get("1h_open", br.get("h1_open", float("nan"))))
-            atr_b = float(br.get("atr_1h", br.get("atr1h", float("nan"))))
-            # column names from our join
-            if "1h_close" in br.index:
-                h1c = float(br["1h_close"]) if not pd.isna(br["1h_close"]) else float("nan")
-            if "1h_open" in br.index:
-                h1o = float(br["1h_open"]) if not pd.isna(br["1h_open"]) else float("nan")
-            if "atr_1h" in br.index:
-                atr_b = float(br["atr_1h"]) if not pd.isna(br["atr_1h"]) else float("nan")
-            if not math.isnan(h1c) and not math.isnan(h1o) and not math.isnan(atr_b) and atr_b > 0:
-                move = h1c - h1o
-                if trend_long and move < -1.5 * atr_b:
+            if cfg.btc_filter:
+                h1c = float(br.get("1h_close", br.get("h1_close", float("nan"))))
+                h1o = float(br.get("1h_open", br.get("h1_open", float("nan"))))
+                atr_b = float(br.get("atr_1h", br.get("atr1h", float("nan"))))
+                # column names from our join
+                if "1h_close" in br.index:
+                    h1c = float(br["1h_close"]) if not pd.isna(br["1h_close"]) else float("nan")
+                if "1h_open" in br.index:
+                    h1o = float(br["1h_open"]) if not pd.isna(br["1h_open"]) else float("nan")
+                if "atr_1h" in br.index:
+                    atr_b = float(br["atr_1h"]) if not pd.isna(br["atr_1h"]) else float("nan")
+                if not math.isnan(h1c) and not math.isnan(h1o) and not math.isnan(atr_b) and atr_b > 0:
+                    move = h1c - h1o
+                    if trend_long and move < -1.5 * atr_b:
+                        return None
+                    if trend_short and move > 1.5 * atr_b:
+                        return None
+            if cfg.btc_trend_4h:
+                e20b = float(br["ema20_4h"]) if not pd.isna(br.get("ema20_4h", np.nan)) else float("nan")
+                e50b = float(br["ema50_4h"]) if not pd.isna(br.get("ema50_4h", np.nan)) else float("nan")
+                if math.isnan(e20b) or math.isnan(e50b):
                     return None
-                if trend_short and move > 1.5 * atr_b:
+                if trend_long and not (e20b > e50b):
+                    return None
+                if trend_short and not (e20b < e50b):
                     return None
 
     o, h, low, c = map(float, (row["open"], row["high"], row["low"], row["close"]))

@@ -55,6 +55,7 @@ def paper_cfg(name: str, *, leg: float, max_pos: int, tp_r: float, h3: bool) -> 
     return Cfg(
         name=name,
         btc_filter=True,
+        btc_trend_4h=True,
         entry_mode="maker",
         h1a_4h=True,
         h1b_er4h=True,
