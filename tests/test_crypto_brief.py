@@ -28,13 +28,13 @@ class TestCryptoBrief(unittest.TestCase):
                 return_value=(-2.0, -341.0),
             ),
             mock.patch(
-                "jarvis_markets.crypto_brief._read_trades",
+                "jarvis_markets.crypto_brief._linear_trade_rows",
                 return_value=[{
-                    "side": "sell",
-                    "ticker": "ZKJ",
-                    "name": "ZKJ",
-                    "quote": 30.0,
-                    "pnl_usd": -7.0,
+                    "event": "close",
+                    "symbol": "ENAUSDT",
+                    "side": "short",
+                    "pnl": -1.2,
+                    "reason": "sl",
                 }],
             ),
         ):
@@ -44,7 +44,8 @@ class TestCryptoBrief(unittest.TestCase):
         self.assertIn("С покупки", text)
         self.assertIn("минус 341", text)
         self.assertIn("Последние сделки", text)
-        self.assertIn("продал", text)
+        self.assertIn("закрыл", text)
+        self.assertIn("по стопу", text)
         self.assertNotIn("спот", text.lower())
         self.assertNotIn("карман", text.lower())
         self.assertNotIn("копитрейдинге", text)
@@ -55,7 +56,7 @@ class TestCryptoBrief(unittest.TestCase):
                 "jarvis_markets.crypto_brief._crypto_results",
                 return_value=(None, None),
             ),
-            mock.patch("jarvis_markets.crypto_brief._read_trades", return_value=[]),
+            mock.patch("jarvis_markets.crypto_brief._linear_trade_rows", return_value=[]),
         ):
             text = build_crypto_brief()
         self.assertIn("Цифр по крипте сейчас нет", text)

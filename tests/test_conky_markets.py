@@ -16,6 +16,7 @@ class TestConkyMarkets(unittest.TestCase):
 
     def test_lifetime_adds_earn_interest(self):
         with (
+            mock.patch.object(conky_markets, "_linear_is_paper", return_value=False),
             mock.patch("jarvis_markets.crypto.journal.read_lifetime_pnl", return_value=1.63),
             mock.patch.object(conky_markets, "crypto_earn_interest", return_value=0.42),
         ):
