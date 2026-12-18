@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import random
+import re
 import threading
 
 from triggers import FILLER_PHRASES, normalize_utterance
@@ -27,26 +28,16 @@ OIR_EXACT = frozenset({
 })
 
 # Человек набирает мысль. Молчим и слушаем (Speak / GPT-Live: не влезать в паузу).
-THINKING_EXACT = frozenset({
-    "м",
-    "мм",
-    "эм",
-    "э",
-    "ну",
-    "угу",
-    "ээ",
-    "м-м",
-    "э-э",
-    "так",
-    "так-так",
-    "секунду",
-    "секундочку",
-    "минутку",
-    "дай подумать",
-    "погоди",
-    "сейчас",
-    "щас",
-})
+# Единый источник: базовые междометия из FILLER_PHRASES (кроме «а» — оно OIR),
+# сверху — развёрнутые паузы обдумывания.
+THINKING_EXACT = frozenset(
+    normalize_utterance(p)
+    for p in (
+        *(p for p in FILLER_PHRASES if p != "а"),
+        "так", "так-так", "секунду", "секундочку", "минутку",
+        "дай подумать", "погоди", "сейчас", "щас",
+    )
+)
 
 # Фразы возобновления речи после паузы / перебивания (Full-Duplex Resumption).
 RESUME_EXACT = frozenset({
@@ -216,6 +207,23 @@ def clear_interrupted() -> None:
 def current_replayable() -> str:
     with _lock:
         return _last_replayable
+
+
+def _replay_snippet(text: str, max_chars: int = 160) -> str:
+    """Для «что?»/«продолжай» — хвост последней реплики, а не весь абзац.
+
+    Берём последние 1–2 предложения, пока они влезают в лимит: повторяем
+    последнюю мысль, не перечитывая длинный ответ целиком.
+    """
+    parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+", (text or "").strip()) if p.strip()]
+    if not parts:
+        return text or ""
+    snippet = parts[-1]
+    idx = len(parts) - 2
+    while idx >= 0 and len(parts[idx]) + 1 + len(snippet) <= max_chars:
+        snippet = parts[idx] + " " + snippet
+        idx -= 1
+    return snippet
 
 
 def take_no_match() -> tuple[str, bool]:
@@ -403,15 +411,15 @@ def early_dialogue_turn(text: str) -> tuple[str, str | None] | None:
             return ("speak", interrupted)
         replay = current_replayable()
         if replay:
-            return ("speak", f"Мы говорили: {replay}")
+            return ("speak", f"Мы говорили: {_replay_snippet(replay)}")
         return ("speak", "Слушаю, о чём продолжить?")
     if lowered in OIR_EXACT:
         replay = current_replayable()
         if replay:
-            return ("speak", replay)
+            return ("speak", _replay_snippet(replay))
         if lowered == "а":
             return ("silent", None)
         return ("speak", random.choice(LISTEN_ACKS))
-    if lowered in FILLER_PHRASES or len(lowered) < 2:
+    if len(lowered) < 2:
         return ("silent", None)
     return None
