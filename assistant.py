@@ -1,7 +1,8 @@
 # assistant.py
 # Этический каркас всего цикла: robotics_laws.py (0 > 1 > 2 > 3).
-# Vosk-цикл не переписывать с нуля. Эхо: mute ECHO_TAIL_SEC + is_self_echo по хвосту фразы
-# (Vosk коверкает полный TTS). Во время длинного TTS barge-in только по имени.
+# Vosk-цикл не переписывать с нуля. Эхо: mute хвоста + is_self_echo.
+# После ответа в сессии хвост ~2 с, обрывок без имени ещё несколько секунд не идёт в модель.
+# Barge-in по имени только если кусок громкий: тихое имя с колонок речь не обрывает.
 # После «Да?» awaiting_followup: короткий хвост и команда без имени, иначе «включи музыку» пропадает.
 # Пауза «мм» не срывает сессию; «что?» повторяет последнюю мысль; каша STT — до 3 уточнений.
 # OMP_* до numpy. logging до import commands. Не возвращать «Чем помочь?» в ACTIVATION_PHRASES.
@@ -64,9 +65,12 @@ from runtime_state import (
 )
 from session_policy import (
     attention_timeout_sec,
+    echo_tail_sec,
+    is_post_reply_fragment,
     is_speaker_leak,
     should_expire_attention,
     voice_stop_goes_to_skill,
+    wake_barge_in_allowed,
 )
 from context_manager import clear_active_context, is_in_context
 from dialogue_repair import (
@@ -120,6 +124,15 @@ def _read_min_speech_rms() -> float:
         return 200.0
 
 
+def _read_barge_in_rms() -> float:
+    # В логах речь колонок была до RMS ~132. Близкий голос заметно громче.
+    raw = os.getenv("BARGE_IN_MIN_RMS", "800")
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return 800.0
+
+
 def _read_audio_input_device() -> int | str | None:
     raw = (os.getenv("AUDIO_INPUT_DEVICE") or os.getenv("INPUT_DEVICE") or "").strip()
     if not raw:
@@ -133,6 +146,7 @@ def _read_audio_input_device() -> int | str | None:
 ATTENTION_TIMEOUT = _read_positive_float("ATTENTION_TIMEOUT", 12.0)
 ATTENTION_TIMEOUT_MUSIC = _read_positive_float("ATTENTION_TIMEOUT_MUSIC", 5.0)
 MIN_SPEECH_RMS = _read_min_speech_rms()
+BARGE_IN_MIN_RMS = _read_barge_in_rms()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(BASE_DIR, "model")
 
@@ -161,9 +175,10 @@ _tts_queue: queue.Queue = queue.Queue()
 _tts_worker_running = False
 _tts_generation = 0
 
-ECHO_TAIL_SEC = 2.2  # длинный хвост только вне сессии (колонки ещё играют)
+ECHO_TAIL_SEC = 2.2  # вне сессии колонки ещё играют
 ECHO_TAIL_AFTER_WAKE_SEC = 0.35  # после «Да?» пользователь сразу говорит команду
-ECHO_TAIL_AFTER_REPLY_SEC = 0.55  # сессия уже зелёная: не глотать «молодец» после ответа
+ECHO_TAIL_AFTER_REPLY_SEC = 2.0  # после своего ответа в сессии
+POST_TTS_FRAGMENT_SEC = 8.0  # обрывок без имени не в модель; утро 18.12 было на ~7 с
 SELF_ECHO_WINDOW_SEC = ATTENTION_TIMEOUT
 
 ACTIVATION_PHRASES = [
@@ -933,12 +948,13 @@ def main():
 
             # После «Да?» короткий хвост. В зелёной сессии тоже короткий:
             # иначе «молодец» сразу после ответа попадает в 2.2 с глухоты.
-            if awaiting_followup:
-                echo_tail = ECHO_TAIL_AFTER_WAKE_SEC
-            elif is_active:
-                echo_tail = ECHO_TAIL_AFTER_REPLY_SEC
-            else:
-                echo_tail = ECHO_TAIL_SEC
+            echo_tail = echo_tail_sec(
+                awaiting_followup=awaiting_followup,
+                session_active=is_active,
+                idle_tail=ECHO_TAIL_SEC,
+                wake_tail=ECHO_TAIL_AFTER_WAKE_SEC,
+                reply_tail=ECHO_TAIL_AFTER_REPLY_SEC,
+            )
             if time.time() - last_speak_end_time < echo_tail:
                 _reset_recognizer(recognizer)
                 current_phrase_max_rms = 0.0
@@ -1007,16 +1023,32 @@ def main():
                     _reset_recognizer(recognizer)
                     continue
 
-                # Во время озвучки: имя всегда; после «Да?» — ещё и команда без имени.
+                # Во время озвучки: имя только если кусок близкий. Тихое имя с колонок не barge-in.
                 if is_speaking:
-                    if detected_wake_word:
+                    if detected_wake_word and wake_barge_in_allowed(phrase_rms, min_rms=BARGE_IN_MIN_RMS):
                         stop_speaking(to_idle=False)
                         wake_session()
                     elif awaiting_followup:
                         stop_speaking(to_idle=False)
                     else:
+                        if detected_wake_word:
+                            logging.info(
+                                f"[Аудиофильтр] Имя с колонок, barge-in не беру (RMS: {phrase_rms:.1f}). Текст: '{text}'"
+                            )
                         _reset_recognizer(recognizer)
                         continue
+
+                fragment = echo_text or text
+                if is_post_reply_fragment(
+                    fragment,
+                    has_wake=bool(detected_wake_word),
+                    awaiting_followup=awaiting_followup,
+                    seconds_since_speech=time.time() - last_speak_end_time,
+                    window_sec=POST_TTS_FRAGMENT_SEC,
+                ):
+                    logging.info(f"[Аудиофильтр] Обрывок после своей речи, не в модель: '{text}'")
+                    _reset_recognizer(recognizer)
+                    continue
 
                 # Уточнение фразы через онлайн Groq Whisper для диалога или полной команды.
                 # Запрос уходит в refine_worker: в цикле он глушил микрофон на время ответа.
@@ -1071,10 +1103,11 @@ def main():
                         handle_hold_interrupt(recognizer)
                         continue
 
-                    # Если ассистент говорит и услышал имя активации, мгновенно останавливаем речь
+                    # Имя с колонок тихое — не обрываем речь, ждём более громкий кусок.
                     if is_speaking and detected_wake_word:
-                        stop_speaking(to_idle=False)
-                        wake_session()
+                        if wake_barge_in_allowed(current_phrase_max_rms, min_rms=BARGE_IN_MIN_RMS):
+                            stop_speaking(to_idle=False)
+                            wake_session()
                         continue
                 else:
                     current_phrase_max_rms = 0.0
