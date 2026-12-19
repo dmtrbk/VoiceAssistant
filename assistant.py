@@ -220,8 +220,11 @@ def _strip_wake(text: str, wake: str | None) -> str:
     return re.sub(r"\s+", " ", stripped).strip()
 
 
-def stop_speaking(to_idle=True):
-    """Принудительно останавливает озвучку и очищает аудио-очередь"""
+def stop_speaking(to_idle=True, *, mute_tail=True):
+    """Принудительно останавливает озвучку и очищает аудио-очередь.
+
+    mute_tail=False — barge-in: хвост эха не глушит микрофон, иначе новая фраза пропадёт.
+    """
     global is_speaking, playback_interrupted, play_process, last_speak_end_time
     global _tts_generation
 
@@ -232,7 +235,7 @@ def stop_speaking(to_idle=True):
         bump_speak_epoch()
         playback_interrupted = True
         is_speaking = False
-        last_speak_end_time = time.time()
+        last_speak_end_time = time.time() if mute_tail else 0.0
         spoken_now = last_spoken_text
         while True:
             try:
@@ -244,6 +247,8 @@ def stop_speaking(to_idle=True):
         play_process = None
 
     stop_playback()
+    # Piper после kill поднимаем заранее, иначе следующий ответ снова ждёт загрузку модели.
+    threading.Thread(target=start_piper, daemon=True, name="piper-rewarm").start()
 
     if not to_idle:
         if remaining_items:
@@ -950,6 +955,9 @@ def main():
                         # Дальше тот же разбор, что у обычного конца фразы.
                         data_forced = True
                     else:
+                        # FinalResult уже сбросил распознаватель: не копить «тишину» дальше.
+                        speech_started_at = 0.0
+                        last_voice_at = 0.0
                         data_forced = False
                 else:
                     data_forced = False
@@ -1020,10 +1028,13 @@ def main():
                 # Во время озвучки: имя только если кусок близкий. Тихое имя с колонок не barge-in.
                 if is_speaking:
                     if detected_wake_word and wake_barge_in_allowed(phrase_rms, min_rms=BARGE_IN_MIN_RMS):
-                        stop_speaking(to_idle=False)
+                        stop_speaking(to_idle=False, mute_tail=False)
                         wake_session()
                     elif awaiting_followup:
-                        stop_speaking(to_idle=False)
+                        stop_speaking(to_idle=False, mute_tail=False)
+                    elif speech_barge_in_allowed(phrase_rms, text, min_rms=BARGE_IN_MIN_RMS):
+                        stop_speaking(to_idle=False, mute_tail=False)
+                        keep_session_alive()
                     else:
                         if detected_wake_word:
                             logging.info(
@@ -1100,7 +1111,7 @@ def main():
                     # Имя с колонок тихое — не обрываем речь, ждём более громкий кусок.
                     if is_speaking and detected_wake_word:
                         if wake_barge_in_allowed(current_phrase_max_rms, min_rms=BARGE_IN_MIN_RMS):
-                            stop_speaking(to_idle=False)
+                            stop_speaking(to_idle=False, mute_tail=False)
                             wake_session()
                         continue
 
@@ -1108,7 +1119,7 @@ def main():
                     if is_speaking and speech_barge_in_allowed(
                         current_phrase_max_rms, partial_text, min_rms=BARGE_IN_MIN_RMS
                     ):
-                        stop_speaking(to_idle=False)
+                        stop_speaking(to_idle=False, mute_tail=False)
                         keep_session_alive()
                         continue
                 else:
