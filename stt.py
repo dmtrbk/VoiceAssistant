@@ -163,6 +163,73 @@ def transcribe_groq_whisper(
         return None
 
 
+def trim_pcm_silence(
+    pcm_bytes: bytes,
+    sample_rate: int = 16000,
+    *,
+    rms_floor: float = 350.0,
+    pad_sec: float = 0.12,
+) -> bytes:
+    """Срезает тишину по краям, чтобы Whisper не возил пустой преролл."""
+    if not pcm_bytes or len(pcm_bytes) < 4:
+        return pcm_bytes
+    import array
+
+    samples = array.array("h")
+    samples.frombytes(pcm_bytes[: len(pcm_bytes) - (len(pcm_bytes) % 2)])
+    if not samples:
+        return pcm_bytes
+    window = max(1, int(sample_rate * 0.02))
+    pad = int(sample_rate * pad_sec)
+
+    def loud(index: int) -> bool:
+        chunk = samples[index : index + window]
+        if not chunk:
+            return False
+        acc = 0
+        for value in chunk:
+            acc += value * value
+        return (acc / len(chunk)) ** 0.5 >= rms_floor
+
+    start = 0
+    while start + window < len(samples) and not loud(start):
+        start += window
+    end = len(samples)
+    while end - window > start and not loud(end - window):
+        end -= window
+    start = max(0, start - pad)
+    end = min(len(samples), end + pad)
+    if end - start < int(sample_rate * 0.2):
+        return pcm_bytes
+    return samples[start:end].tobytes()
+
+
+def vosk_command_confident(text: str) -> bool:
+    """Короткая известная команда: Vosk уже годится, Whisper только добавит задержку."""
+    from triggers import (
+        is_emergency_stop,
+        is_hold_interrupt,
+        is_quick_command,
+        is_sleep_command,
+        normalize_utterance,
+    )
+
+    clean = normalize_utterance(text)
+    if not clean:
+        return False
+    if is_quick_command(clean) or is_emergency_stop(clean) or is_hold_interrupt(clean) or is_sleep_command(clean):
+        return True
+    words = clean.split()
+    if len(words) > 4:
+        return False
+    known = (
+        "погода", "который час", "сколько времени", "который час сейчас",
+        "включи свет", "выключи свет", "включи музыку", "выключи музыку",
+        "какая погода", "спасибо", "пока", "до свидания",
+    )
+    return any(item in clean for item in known)
+
+
 def transcribe_audio(
     pcm_bytes: bytes,
     fallback_text: str = "",
@@ -170,15 +237,19 @@ def transcribe_audio(
 ) -> str:
     """
     Распознает аудио:
-    1. Если включен гибридный режим и доступен Groq Whisper — пробует онлайн.
-    2. При успехе возвращает онлайн-текст.
-    3. При сбое сети или отключенном режиме — возвращает fallback_text (Vosk).
+    1. Короткая уверенная команда Vosk — без Whisper.
+    2. Иначе гибрид: Groq Whisper, при сбое — текст Vosk.
     """
     try:
         from skill_settings import is_online_stt_enabled
 
+        if fallback_text and vosk_command_confident(fallback_text):
+            logging.info("[STT] Команда Vosk без Whisper: '%s'", fallback_text)
+            return fallback_text
+
         if is_online_stt_enabled():
-            online_result = transcribe_groq_whisper(pcm_bytes, sample_rate=sample_rate)
+            trimmed = trim_pcm_silence(pcm_bytes, sample_rate=sample_rate)
+            online_result = transcribe_groq_whisper(trimmed, sample_rate=sample_rate)
             if online_result:
                 logging.info("[STT Groq Whisper] '%s' (Vosk: '%s')", online_result, fallback_text)
                 return online_result

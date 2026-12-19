@@ -80,6 +80,28 @@ def wake_barge_in_allowed(phrase_rms: float, *, min_rms: float) -> bool:
     return float(phrase_rms) >= float(min_rms)
 
 
+def speech_barge_in_allowed(phrase_rms: float, partial: str, *, min_rms: float) -> bool:
+    """Новая близкая речь во время ответа обрывает TTS, не дожидаясь конца фразы."""
+    text = (partial or "").strip()
+    if len(text) < 4:
+        return False
+    return float(phrase_rms) >= float(min_rms)
+
+
+def endpoint_silence_ready(
+    *,
+    partial: str,
+    silent_for: float,
+    speech_for: float,
+    silence_need: float = 0.42,
+    speech_need: float = 0.28,
+) -> bool:
+    """Vosk сам закрывает фразу почти через секунду тишины. Раньше — если речь уже была."""
+    if len((partial or "").strip()) < 2:
+        return False
+    return speech_for >= speech_need and silent_for >= silence_need
+
+
 def is_speaker_leak(
     phrase_rms: float,
     has_wake: bool,

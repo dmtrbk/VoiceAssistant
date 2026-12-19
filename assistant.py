@@ -14,11 +14,9 @@ import queue
 import random
 import re
 import signal
-import subprocess
 import sys
 import threading
 import time
-import uuid
 from difflib import get_close_matches
 
 from dotenv import load_dotenv
@@ -51,11 +49,12 @@ from volume_control import VolumeController
 from tts_cache import (
     PIPER_EXE,
     PIPER_MODEL,
-    get_or_synthesize_wav,
+    get_cached_audio_path,
     precache_common_phrases,
-    release_temp_wav,
     SYSTEM_CACHE_PHRASES,
 )
+from tts_runtime import play_pcm_chunks, start as start_piper, stop_playback, synthesize_pcm, wav_pcm_chunks
+import voice_timing
 from runtime_state import (
     bump_session_epoch,
     bump_speak_epoch,
@@ -66,9 +65,11 @@ from runtime_state import (
 from session_policy import (
     attention_timeout_sec,
     echo_tail_sec,
+    endpoint_silence_ready,
     is_post_reply_fragment,
     is_speaker_leak,
     should_expire_attention,
+    speech_barge_in_allowed,
     voice_stop_goes_to_skill,
     wake_barge_in_allowed,
 )
@@ -167,6 +168,7 @@ last_active_time = 0.0
 last_speak_end_time = 0.0
 last_spoken_text = ""
 play_process = None
+_tts_busy = False
 
 # Очередь предложений: is_speaking не падает между фразами Groq, иначе Vosk слышит колонки.
 # Воркер один на процесс; Piper следующего куска идёт, пока paplay играет текущий.
@@ -223,7 +225,6 @@ def stop_speaking(to_idle=True):
     global is_speaking, playback_interrupted, play_process, last_speak_end_time
     global _tts_generation
 
-    proc = None
     remaining_items = []
     spoken_now = ""
     with _tts_lock:
@@ -240,15 +241,9 @@ def stop_speaking(to_idle=True):
                     remaining_items.append(str(item[0]).strip())
             except queue.Empty:
                 break
-        proc = play_process
         play_process = None
 
-    if proc is not None:
-        try:
-            proc.terminate()
-            proc.wait(timeout=1.0)
-        except Exception:
-            pass
+    stop_playback()
 
     if not to_idle:
         if remaining_items:
@@ -261,36 +256,11 @@ def stop_speaking(to_idle=True):
         put_status("idle")
 
 
-def _tts_wav_path() -> str:
-    name = f"tts_{uuid.uuid4().hex}.wav"
-    if os.path.exists("/dev/shm"):
-        return os.path.join("/dev/shm", name)
-    return os.path.join(BASE_DIR, name)
-
-
-def _synth_item(text: str, gen: int) -> tuple[str, bool, int] | None:
-    if gen != _tts_generation or playback_interrupted:
-        return None
-    path = _tts_wav_path()
-    try:
-        audio_file, was_cached = get_or_synthesize_wav(text, path)
-    except Exception as exc:
-        logging.error(f"[TTS] Ошибка озвучки Piper TTS: {exc}")
-        return None
-    if gen != _tts_generation or playback_interrupted:
-        release_temp_wav(audio_file, was_cached)
-        return None
-    if not audio_file or not os.path.exists(audio_file):
-        logging.error("[TTS] Аудиофайл не был создан.")
-        return None
-    return audio_file, was_cached, gen
-
-
 def _mark_tts_idle() -> None:
     """Очередь пуста и Groq уже не пишет — можно снова слушать. Воркер не гасим."""
     global is_speaking, last_active_time, last_speak_end_time
     with _tts_lock:
-        if not _tts_queue.empty() or play_process is not None:
+        if not _tts_queue.empty() or _tts_busy:
             return
         if is_thinking or not is_speaking:
             return
@@ -304,106 +274,85 @@ def _mark_tts_idle() -> None:
         put_status("listening" if is_active else "idle")
 
 
-def _play_prepared(path: str, was_cached: bool, gen: int) -> subprocess.Popen | None:
-    """Стартует paplay и возвращает процесс, либо None если фразу уже отменили."""
-    global play_process
-    try:
-        proc = subprocess.Popen(
-            ["paplay", path],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    except Exception as exc:
-        logging.error(f"[TTS] Ошибка запуска paplay: {exc}")
-        release_temp_wav(path, was_cached)
-        return None
-
-    with _tts_lock:
-        if gen != _tts_generation or playback_interrupted:
-            play_process = None
-            abandon = True
-        else:
-            play_process = proc
-            abandon = False
-
-    if abandon:
-        try:
-            proc.terminate()
-            proc.wait(timeout=1.0)
-        except Exception:
-            pass
-        release_temp_wav(path, was_cached)
-        return None
-    return proc
+def _tts_cancelled(gen: int) -> bool:
+    return gen != _tts_generation or playback_interrupted
 
 
-def _wait_play(proc: subprocess.Popen | None, path: str, was_cached: bool) -> None:
-    global play_process
-    if proc is None:
+def _play_utterance(text: str, gen: int) -> None:
+    """Кэш — сразу PCM. Иначе живой Piper, первый кусок уже звучит."""
+    marked = False
+
+    def on_first() -> None:
+        nonlocal marked
+        if not marked:
+            marked = True
+            voice_timing.mark("tts")
+
+    cached = get_cached_audio_path(text)
+    if cached:
+        play_pcm_chunks(wav_pcm_chunks(cached), lambda: _tts_cancelled(gen), on_first=on_first)
         return
-    try:
-        proc.wait()
-    except Exception:
-        pass
-    with _tts_lock:
-        if play_process is proc:
-            play_process = None
-    release_temp_wav(path, was_cached)
+
+    pending: list[bytes] = []
+    lock = threading.Lock()
+    finished = threading.Event()
+
+    def on_chunk(chunk: bytes) -> None:
+        with lock:
+            pending.append(chunk)
+
+    def chunks():
+        while True:
+            with lock:
+                batch = pending[:]
+                pending.clear()
+            if batch:
+                for item in batch:
+                    yield item
+                continue
+            if finished.is_set():
+                return
+            if _tts_cancelled(gen):
+                return
+            time.sleep(0.01)
+
+    worker = threading.Thread(
+        target=lambda: (synthesize_pcm(text, on_chunk, lambda: _tts_cancelled(gen)), finished.set()),
+        daemon=True,
+        name="piper-synth",
+    )
+    worker.start()
+    play_pcm_chunks(chunks(), lambda: _tts_cancelled(gen), on_first=on_first)
+    finished.set()
 
 
 def _tts_worker() -> None:
-    """Долгоживущий воркер: один Piper, один paplay. Следующий кусок синтезируется во время игры."""
+    """Один воркер: живой Piper и сразу звук, без нового процесса на фразу."""
     global _tts_worker_running
-    prepared: tuple[str, bool, int] | None = None
-    leftover: tuple[str, int] | None = None
     mute_waited = False
     try:
         while True:
-            if prepared is None:
-                if leftover is not None:
-                    text, gen = leftover
-                    leftover = None
-                else:
-                    try:
-                        text, gen = _tts_queue.get(timeout=0.2)
-                    except queue.Empty:
-                        if not is_thinking:
-                            _mark_tts_idle()
-                        continue
-                if gen != _tts_generation or playback_interrupted:
-                    leftover = None
-                    continue
-                if MUTE_SPEECH:
-                    if not mute_waited:
-                        time.sleep(0.4)
-                        mute_waited = True
-                    continue
-                prepared = _synth_item(text, gen)
-                if prepared is None:
-                    continue
-
-            path, was_cached, gen = prepared
-            prepared = None
-            if gen != _tts_generation or playback_interrupted:
-                leftover = None
-                release_temp_wav(path, was_cached)
+            try:
+                text, gen = _tts_queue.get(timeout=0.2)
+            except queue.Empty:
+                if not is_thinking:
+                    _mark_tts_idle()
                 continue
-
-            proc = _play_prepared(path, was_cached, gen)
-            prefetch = None
-            if proc is not None:
-                try:
-                    prefetch = _tts_queue.get_nowait()
-                except queue.Empty:
-                    pass
-            if prefetch is not None:
-                ptext, pgen = prefetch
-                if pgen == _tts_generation and not playback_interrupted and not MUTE_SPEECH:
-                    # paplay уже играет — Piper следующего куска параллельно.
-                    prepared = _synth_item(ptext, pgen)
-                elif pgen == _tts_generation:
-                    leftover = prefetch
-            _wait_play(proc, path, was_cached)
+            if gen != _tts_generation or playback_interrupted:
+                continue
+            if MUTE_SPEECH:
+                if not mute_waited:
+                    time.sleep(0.4)
+                    mute_waited = True
+                continue
+            global _tts_busy
+            _tts_busy = True
+            try:
+                _play_utterance(text, gen)
+            except Exception as exc:
+                logging.error("[TTS] Ошибка озвучки: %s", exc)
+            finally:
+                _tts_busy = False
     finally:
         with _tts_lock:
             _tts_worker_running = False
@@ -886,6 +835,7 @@ def main():
             final_text = transcribe_audio(
                 captured_audio, fallback_text=vosk_text, sample_rate=SAMPLERATE
             )
+            voice_timing.mark("stt")
         finally:
             _end_thinking()
         if epoch != session_epoch():
@@ -927,6 +877,8 @@ def main():
     threading.Thread(target=refine_worker, daemon=True, name="stt-refine").start()
 
     current_phrase_max_rms = 0.0
+    speech_started_at = 0.0
+    last_voice_at = 0.0
     input_device = _read_audio_input_device()
     if input_device is not None:
         logging.info(f"[Аудио] Используется устройство ввода: {input_device}")
@@ -958,12 +910,53 @@ def main():
             if time.time() - last_speak_end_time < echo_tail:
                 _reset_recognizer(recognizer)
                 current_phrase_max_rms = 0.0
+                speech_started_at = 0.0
+                last_voice_at = 0.0
                 continue
 
             # 1. Обработка завершенных реплик с блокировкой
             is_accepted = False
+            data_forced = False
+            raw_forced = ""
             with recognizer_lock:
                 is_accepted = recognizer.AcceptWaveform(data)
+
+            if not is_accepted:
+                with recognizer_lock:
+                    try:
+                        partial_now = json.loads(recognizer.PartialResult()).get("partial", "")
+                    except (json.JSONDecodeError, TypeError, ValueError, AttributeError):
+                        partial_now = ""
+                now_ep = time.time()
+                if partial_now and chunk_rms >= MIN_SPEECH_RMS:
+                    if speech_started_at <= 0:
+                        speech_started_at = now_ep
+                    last_voice_at = now_ep
+                elif speech_started_at > 0 and endpoint_silence_ready(
+                    partial=partial_now,
+                    silent_for=now_ep - last_voice_at,
+                    speech_for=last_voice_at - speech_started_at,
+                ):
+                    with recognizer_lock:
+                        raw_forced = recognizer.FinalResult()
+                    try:
+                        forced = json.loads(raw_forced)
+                    except (json.JSONDecodeError, TypeError, ValueError):
+                        forced = {}
+                    if isinstance(forced, dict) and str(forced.get("text") or "").strip():
+                        is_accepted = True
+                        speech_started_at = 0.0
+                        last_voice_at = 0.0
+                        # Дальше тот же разбор, что у обычного конца фразы.
+                        data_forced = True
+                    else:
+                        data_forced = False
+                else:
+                    data_forced = False
+            else:
+                data_forced = False
+                speech_started_at = 0.0
+                last_voice_at = 0.0
 
             if is_accepted:
                 # Последний чанк фразы тоже входит в оценку громкости и в аудиобуфер
@@ -972,8 +965,9 @@ def main():
                 phrase_audio_buffer.add_chunk(data, has_speech=True)
                 captured_audio = phrase_audio_buffer.get_and_reset()
 
+                voice_timing.mark("endpoint")
                 with recognizer_lock:
-                    raw_result = recognizer.Result()
+                    raw_result = raw_forced if data_forced else recognizer.Result()
                 try:
                     res = json.loads(raw_result)
                 except (json.JSONDecodeError, TypeError, ValueError) as exc:
@@ -1109,6 +1103,14 @@ def main():
                             stop_speaking(to_idle=False)
                             wake_session()
                         continue
+
+                    # Новая близкая речь, не только имя: сразу глушим ответ и поток модели.
+                    if is_speaking and speech_barge_in_allowed(
+                        current_phrase_max_rms, partial_text, min_rms=BARGE_IN_MIN_RMS
+                    ):
+                        stop_speaking(to_idle=False)
+                        keep_session_alive()
+                        continue
                 else:
                     current_phrase_max_rms = 0.0
                     phrase_audio_buffer.add_chunk(data, has_speech=False)
@@ -1161,6 +1163,7 @@ if __name__ == "__main__":
             ),
             daemon=True
         ).start()
+        threading.Thread(target=start_piper, daemon=True, name="piper-warm").start()
 
         if args.no_gui or env_no_gui:
             logging.info("[Система] Запуск в headless-режиме (без GUI)...")

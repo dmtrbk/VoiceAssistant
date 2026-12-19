@@ -95,8 +95,8 @@ class TestSTT(unittest.TestCase):
         with patch("skill_settings.is_online_stt_enabled", return_value=True), \
              patch("skills.groq_client.get_client", return_value=mock_client):
             # Audio with > 0.35s PCM (16000 * 2 * 0.4 = 12800 bytes)
-            audio = b"\x00" * 16000
-            res = transcribe_audio(audio, fallback_text="включи свет")
+            audio = b"\x01\x00" * 8000
+            res = transcribe_audio(audio, fallback_text="расскажи почему небо голубое")
             self.assertEqual(res, "Включи свет на кухне")
 
     def test_transcribe_audio_online_failure_falls_back(self):
@@ -105,9 +105,17 @@ class TestSTT(unittest.TestCase):
 
         with patch("skill_settings.is_online_stt_enabled", return_value=True), \
              patch("skills.groq_client.get_client", return_value=mock_client):
-            audio = b"\x00" * 16000
-            res = transcribe_audio(audio, fallback_text="включи свет")
-            self.assertEqual(res, "включи свет")
+            audio = b"\x01\x00" * 8000
+            res = transcribe_audio(audio, fallback_text="расскажи почему небо голубое")
+            self.assertEqual(res, "расскажи почему небо голубое")
+
+    def test_known_command_skips_whisper(self):
+        mock_client = MagicMock()
+        with patch("skill_settings.is_online_stt_enabled", return_value=True), \
+             patch("skills.groq_client.get_client", return_value=mock_client):
+            res = transcribe_audio(b"\x01\x00" * 8000, fallback_text="пауза")
+        self.assertEqual(res, "пауза")
+        mock_client.audio.transcriptions.create.assert_not_called()
 
 
 if __name__ == "__main__":
