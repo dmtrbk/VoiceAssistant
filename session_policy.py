@@ -60,12 +60,14 @@ def is_post_reply_fragment(
     seconds_since_speech: float,
     window_sec: float,
     max_words: int = 3,
+    is_command: bool = False,
 ) -> bool:
     """Обрывок без имени вскоре после своего ответа — не реплика в модель.
 
     После «Да?» короткая команда («включи музыку») остаётся.
+    Явная команда навыка, в том числе «нарисуй …», тоже не обрывок.
     """
-    if has_wake or awaiting_followup:
+    if has_wake or awaiting_followup or is_command:
         return False
     if seconds_since_speech < 0 or seconds_since_speech >= window_sec:
         return False

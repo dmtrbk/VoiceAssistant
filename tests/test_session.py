@@ -212,6 +212,27 @@ class TestSelfTalkGuards(unittest.TestCase):
             )
         )
 
+    def test_draw_command_after_reply_is_not_a_fragment(self):
+        self.assertFalse(
+            is_post_reply_fragment(
+                "нарисуй красивую женщину",
+                has_wake=False,
+                awaiting_followup=False,
+                seconds_since_speech=6.0,
+                window_sec=8.0,
+                is_command=True,
+            )
+        )
+        self.assertTrue(
+            is_post_reply_fragment(
+                "женщину",
+                has_wake=False,
+                awaiting_followup=False,
+                seconds_since_speech=4.0,
+                window_sec=8.0,
+            )
+        )
+
     def test_long_followup_after_reply_still_passes(self):
         self.assertFalse(
             is_post_reply_fragment(

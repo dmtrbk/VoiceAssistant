@@ -1045,12 +1045,20 @@ def main():
                         continue
 
                 fragment = echo_text or text
+                draw_command = False
+                try:
+                    from skills.image_gen import is_draw_command
+
+                    draw_command = is_draw_command(fragment)
+                except Exception:
+                    draw_command = False
                 if is_post_reply_fragment(
                     fragment,
                     has_wake=bool(detected_wake_word),
                     awaiting_followup=awaiting_followup,
                     seconds_since_speech=time.time() - last_speak_end_time,
                     window_sec=POST_TTS_FRAGMENT_SEC,
+                    is_command=draw_command,
                 ):
                     logging.info(f"[Аудиофильтр] Обрывок после своей речи, не в модель: '{text}'")
                     _reset_recognizer(recognizer)
