@@ -334,14 +334,23 @@ class OrbWidget(QWidget):
             baseline += step
 
     def _paint_caption_row(self, painter, metrics, pieces, baseline: int) -> None:
-        day, slash, life = pieces
+        # Слева может быть несколько кусков (paper: первая цифра с красным оттенком).
+        slash_idx = next(i for i, (text, _) in enumerate(pieces) if text == " / ")
+        left = pieces[:slash_idx]
+        slash = pieces[slash_idx]
+        right = pieces[slash_idx + 1 :]
+        left_text = "".join(text for text, _ in left)
         slash_w = metrics.horizontalAdvance(slash[0])
         slash_x = int(self.width() / 2 - slash_w / 2)
-        day_x = slash_x - metrics.horizontalAdvance(day[0])
-        life_x = slash_x + slash_w
-        self._draw_shadowed(painter, day[0], day[1], day_x, baseline)
+        cursor = slash_x - metrics.horizontalAdvance(left_text)
+        for text, piece_color in left:
+            self._draw_shadowed(painter, text, piece_color, cursor, baseline)
+            cursor += metrics.horizontalAdvance(text)
         self._draw_shadowed(painter, slash[0], slash[1], slash_x, baseline)
-        self._draw_shadowed(painter, life[0], life[1], life_x, baseline)
+        cursor = slash_x + slash_w
+        for text, piece_color in right:
+            self._draw_shadowed(painter, text, piece_color, cursor, baseline)
+            cursor += metrics.horizontalAdvance(text)
 
     def _draw_shadowed(self, painter, text: str, color: str, x: int, baseline: int) -> None:
         painter.setPen(QColor(0, 0, 0, 190))

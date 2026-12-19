@@ -16,6 +16,7 @@ class TestConkyMarkets(unittest.TestCase):
 
     def test_lifetime_adds_earn_interest(self):
         with (
+            mock.patch.object(conky_markets, "_linear_is_paper", return_value=False),
             mock.patch("jarvis_markets.crypto.journal.read_lifetime_pnl", return_value=1.63),
             mock.patch.object(conky_markets, "crypto_earn_interest", return_value=0.42),
         ):
@@ -117,6 +118,15 @@ class TestConkyMarkets(unittest.TestCase):
         _stocks, crypto = conky_markets.caption_rows(1, 1.41, 2000, 160.38, crypto_pct=0.88)
         self.assertEqual(crypto[0], ("+1 $ (0.88%)", "c0c0c0"))
         self.assertEqual(crypto[2], ("160 $", "c0c0c0"))
+
+    def test_caption_rows_paper_tints_day_amount(self):
+        _stocks, crypto = conky_markets.caption_rows(-2, -1, 17840, 243, paper=True)
+        self.assertEqual(crypto[0], ("-1 $", conky_markets.COLOR_PAPER))
+        self.assertEqual(crypto[1], (" / ", "c0c0c0"))
+        self.assertEqual(crypto[2], ("243 $", "c0c0c0"))
+        _s2, live = conky_markets.caption_rows(-2, -1, 17840, 243, paper=False)
+        self.assertEqual(live[0], ("-1 $", "888888"))
+        self.assertEqual(live[2], ("243 $", "c0c0c0"))
 
     def test_bybit_today_pnl_rolls_basis(self):
         import os

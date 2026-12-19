@@ -100,7 +100,11 @@ def chat_kwargs(
     if stream:
         kwargs["stream"] = True
     if "gpt-oss" in (model_name or ""):
-        kwargs["reasoning_effort"] = "low"
+        # none API не принимает. low — минимум, иначе reasoning съедает первый токен.
+        effort = (os.getenv("GROQ_REASONING_EFFORT") or "low").strip().lower()
+        if effort not in {"low", "medium", "high"}:
+            effort = "low"
+        kwargs["reasoning_effort"] = effort
     return kwargs
 
 

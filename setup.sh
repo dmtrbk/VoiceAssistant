@@ -48,7 +48,6 @@ mkdir -p "$PROJECT_DIR/model"
 mkdir -p "$PROJECT_DIR/piper/models"
 mkdir -p "$PROJECT_DIR/.tts_cache"
 mkdir -p "$HOME/.scripts"
-mkdir -p "$HOME/.conky/icons"
 mkdir -p "$SERVICE_DIR"
 
 # 3. Настройка файла конфигурации (.env)
@@ -75,14 +74,13 @@ TINKOFF_SANDBOX=false
 TINKOFF_VOICE_TRADE=
 TINKOFF_AUTO_TRADE=
 TINKOFF_WATCHLIST=SBER,LKOH,YDEX,VTBR
-# Крипта — спот Bybit. Курс без ключа.
-# Сделки: тумблер «Сделки голосом» или CRYPTO_VOICE_TRADE=true.
-# Авто: CRYPTO_AUTO_TRADE=true (пустое — только тестнет). Цикл ~6 ч, скор без Groq.
+# Крипта — Bybit. Курс без ключа. Спот-автостол снят.
+# Голосовые заявки: тумблер «Сделки голосом» или CRYPTO_VOICE_TRADE=true.
+# Фон — linear USDT-perpetual, paper по умолчанию (jarvis_linear_settings.json).
 BYBIT_API_KEY=
 BYBIT_API_SECRET=
 BYBIT_TESTNET=false
 CRYPTO_VOICE_TRADE=
-CRYPTO_AUTO_TRADE=
 CRYPTO_WATCHLIST=BTC,ETH,SOL
 
 # Telegram-бот: управление и снимки охраны
@@ -153,6 +151,33 @@ fi
 
 "$VENV_DIR/bin/pip" install --upgrade pip
 "$VENV_DIR/bin/pip" install -r "$PROJECT_DIR/requirements.txt"
+
+# Торговля — отдельный пакет. Нет пакета — ассистент всё равно ставится.
+echo "[+] Торговый пакет jarvis-markets..."
+MARKETS_SPEC="${JARVIS_MARKETS_SPEC:-}"
+MARKETS_DIR="$(cd "$PROJECT_DIR/.." && pwd)/jarvis-markets"
+if [ -z "$MARKETS_SPEC" ] && [ -f "$MARKETS_DIR/pyproject.toml" ]; then
+    MARKETS_SPEC="$MARKETS_DIR"
+fi
+if [ -z "$MARKETS_SPEC" ]; then
+    echo "[+] Клонирую https://github.com/dmtrbk/jarvis-markets.git"
+    if git clone https://github.com/dmtrbk/jarvis-markets.git "$MARKETS_DIR"; then
+        MARKETS_SPEC="$MARKETS_DIR"
+    else
+        echo "[!] Репозиторий не склонирован (он приватный: нужен gh auth login)."
+        echo "    Ассистент встанет без торговли. Позже: JARVIS_MARKETS_SPEC=... ./setup.sh"
+    fi
+fi
+if [ -n "$MARKETS_SPEC" ]; then
+    echo "[+] pip install jarvis-markets: $MARKETS_SPEC"
+    if [[ "$MARKETS_SPEC" == git+* || "$MARKETS_SPEC" == *"://"* ]]; then
+        "$VENV_DIR/bin/pip" install "$MARKETS_SPEC" \
+            || echo "[!] Пакет торговли не встал. Ассистент продолжит без него."
+    else
+        "$VENV_DIR/bin/pip" install -e "$MARKETS_SPEC" \
+            || echo "[!] Пакет торговли не встал. Ассистент продолжит без него."
+    fi
+fi
 
 # 5. Загрузка модели распознавания речи Vosk
 echo "[+] Шаг 5/7: Проверка оффлайн-модели Vosk..."
@@ -253,6 +278,7 @@ StartLimitIntervalSec=120
 StartLimitBurst=5
 
 Environment=PYTHONUNBUFFERED=1
+Environment=JARVIS_HOME=$PROJECT_DIR
 Environment=LANG=ru_RU.UTF-8
 Environment=LC_ALL=ru_RU.UTF-8
 Environment=DISPLAY=:0
@@ -290,10 +316,11 @@ echo "   TINKOFF_TOKEN — биржа (сводка; сделки — тумбл
 echo "   TINKOFF_VOICE_TRADE=true — заявки голосом (по умолчанию выкл)"
 echo "   TINKOFF_AUTO_TRADE=true — фоновые заявки на живом счёте"
 echo "   TINKOFF_SANDBOX=true — песочница без реальных денег"
-echo "   BYBIT_API_KEY / BYBIT_API_SECRET — спот Bybit (курс без ключа)"
+echo "   BYBIT_API_KEY / BYBIT_API_SECRET — Bybit (курс без ключа)"
 echo "   BYBIT_TESTNET=true — бумажный счёт api-testnet.bybit.com"
-echo "   CRYPTO_VOICE_TRADE=true — заявки крипты голосом (по умолчанию выкл)"
-echo "   CRYPTO_AUTO_TRADE=true — фон крипты ~6 ч (скор без Groq); пустой флаг — только тестнет"
+echo "   CRYPTO_VOICE_TRADE=true — спот-заявки голосом (по умолчанию выкл)"
+echo "   Linear — paper, пока в настройках стола не выключить paper"
+echo "   Торговля: тумблер в настройках, пакет jarvis-markets"
 echo "   CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN — картинки Flux"
 echo "   CAMERA_INDEX — камера охраны (по умолчанию 0)"
 echo "   Тумблеры: правый клик по сфере или «открой настройки»"

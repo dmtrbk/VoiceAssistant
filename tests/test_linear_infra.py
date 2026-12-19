@@ -614,6 +614,142 @@ class TestLinearInfra(unittest.TestCase):
         self.assertFalse(funding_due(12, zec))
         self.assertFalse(funding_due(20, zec))
 
+    def test_btc_trend_4h_blocks_countertrend(self):
+        """Лонг при падающем 4h BTC и шорт при растущем не проходят."""
+        from jarvis_markets.crypto.linear.strategy_core import StrategyParams, signal_at_bar
+
+        n = 70
+
+        def frame(*, long: bool) -> pd.DataFrame:
+            rows = []
+            for i in range(n):
+                if long:
+                    o, h, low, c = 100.2, 100.6, 99.6, 100.4
+                    if i == n - 8:
+                        h = 102.5
+                    if i == n - 1:
+                        o, h, low, c = 100.2, 101.0, 99.5, 100.8
+                    e1_hi, e1_lo, e4_hi, e4_lo = 110.0, 100.0, 120.0, 100.0
+                else:
+                    o, h, low, c = 99.8, 100.4, 99.4, 99.6
+                    if i == n - 8:
+                        low = 97.5
+                    if i == n - 1:
+                        o, h, low, c = 99.8, 100.5, 99.0, 99.2
+                    e1_hi, e1_lo, e4_hi, e4_lo = 100.0, 110.0, 100.0, 120.0
+                rows.append(
+                    {
+                        "ts": 1_700_000_000_000 + i * 900_000,
+                        "open": o,
+                        "high": h,
+                        "low": low,
+                        "close": c,
+                        "atr15": 1.0,
+                        "ema20_15": 100.0,
+                        "ema50_15": 99.0 if long else 101.0,
+                        "ema20_1h": e1_hi,
+                        "ema50_1h": e1_lo,
+                        "ema20_4h": e4_hi,
+                        "ema50_4h": e4_lo,
+                        "er_4h": 0.5,
+                        "er_4h_roll_4320": 0.2,
+                    }
+                )
+            return pd.DataFrame(rows)
+
+        def btc(*, up: bool, nan: bool = False) -> pd.DataFrame:
+            return pd.DataFrame(
+                [
+                    {
+                        "ts": 1_700_000_000_000 + (n - 1) * 900_000,
+                        "1h_open": 100.0,
+                        "1h_close": 100.0,
+                        "atr_1h": 1.0,
+                        "ema20_4h": float("nan") if nan else (110.0 if up else 90.0),
+                        "ema50_4h": float("nan") if nan else 100.0,
+                    }
+                ]
+            )
+
+        i = n - 1
+        params = StrategyParams(btc_trend_4h=True)
+        self.assertIsNone(signal_at_bar("ZECUSDT", frame(long=True), i, btc(up=False), params))
+        self.assertIsNone(signal_at_bar("ZECUSDT", frame(long=False), i, btc(up=True), params))
+        self.assertIsNone(signal_at_bar("ZECUSDT", frame(long=True), i, btc(up=True, nan=True), params))
+        long_ok = signal_at_bar("ZECUSDT", frame(long=True), i, btc(up=True), params)
+        short_ok = signal_at_bar("ZECUSDT", frame(long=False), i, btc(up=False), params)
+        self.assertIsNotNone(long_ok)
+        self.assertEqual(long_ok.side, "long")
+        self.assertIsNotNone(short_ok)
+        self.assertEqual(short_ok.side, "short")
+        off = StrategyParams(btc_trend_4h=False)
+        self.assertIsNotNone(signal_at_bar("ZECUSDT", frame(long=True), i, btc(up=False), off))
+
+
+class TestLinearStartNetRetry(unittest.TestCase):
+    """TZ13: DNS/сеть на старте не роняет поток desk."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_start_retries_name_resolution_then_succeeds(self):
+        from jarvis_markets.crypto.linear.desk_linear import LinearDesk
+
+        cfg = LinearConfig(
+            paper=True,
+            start_equity_usd=120.0,
+            kill_equity_floor_usd=100.0,
+            symbols=("ZECUSDT",),
+            runtime_dir=Path(self.tmp.name),
+        )
+        cfg.runtime_dir.mkdir(parents=True, exist_ok=True)
+        desk = LinearDesk(cfg)
+
+        calls = {"n": 0}
+
+        def flaky_refresh(_symbols):
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                raise ConnectionError(
+                    "HTTPSConnectionPool(host='api.bybit.com', port=443): "
+                    "Failed to resolve 'api.bybit.com' "
+                    "([Errno -3] NameResolutionError)"
+                )
+
+        desk.instruments.refresh = flaky_refresh  # type: ignore[method-assign]
+        desk.instruments.min_usd = lambda _s, _px: 5.0  # type: ignore[method-assign]
+        desk._sleep_interruptible = lambda _s: None  # type: ignore[method-assign]
+        desk._rebuild_features = lambda: None  # type: ignore[method-assign]
+        desk._restore_paper_books = lambda: False  # type: ignore[method-assign]
+        desk._loop = lambda: None  # type: ignore[method-assign]
+        desk.tape.set_symbols = lambda *_a, **_k: None  # type: ignore[method-assign]
+        desk.tape.set_handlers = lambda *_a, **_k: None  # type: ignore[method-assign]
+        desk.tape.start = lambda: None  # type: ignore[method-assign]
+
+        fake_ohlc = {
+            "ZECUSDT": {
+                "15m": pd.DataFrame([{"ts": 1, "close": 100.0}]),
+                "1h": pd.DataFrame([{"ts": 1, "close": 100.0}]),
+                "4h": pd.DataFrame([{"ts": 1, "close": 100.0}]),
+            },
+            "BTCUSDT": {
+                "15m": pd.DataFrame([{"ts": 1, "close": 50000.0}]),
+                "1h": pd.DataFrame([{"ts": 1, "close": 50000.0}]),
+                "4h": pd.DataFrame([{"ts": 1, "close": 50000.0}]),
+            },
+        }
+
+        with mock.patch(
+            "jarvis_markets.crypto.linear.desk_linear.warm_universe",
+            return_value=fake_ohlc,
+        ):
+            desk.start()
+
+        self.assertEqual(calls["n"], 3)
+        self.assertIsNotNone(desk.paper)
+        self.assertAlmostEqual(float(desk.paper.equity), 120.0, places=2)
+
 
 if __name__ == "__main__":
     unittest.main()

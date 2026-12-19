@@ -201,5 +201,68 @@ class TestShutdownConfirmation(unittest.TestCase):
         self.assertFalse(is_in_context())
 
 
+class TestCloseAllConfirmation(unittest.TestCase):
+    def setUp(self):
+        self.skill = SystemSkill()
+        self.spoken = []
+        clear_active_context()
+
+    def tearDown(self):
+        clear_active_context()
+
+    def _ask_close_all(self, close_all):
+        self.skill.execute(
+            RequestContext(raw_text="закрой все окна", speak=self.spoken.append)
+        )
+        self.assertEqual(self.spoken, ["Точно закрыть все окна?"])
+        close_all.assert_not_called()
+        self.assertTrue(is_in_context())
+
+    def test_asks_before_closing_all(self):
+        with patch("skills.system.close_all_windows") as close_all:
+            self._ask_close_all(close_all)
+
+    def test_yes_closes_all(self):
+        with patch("skills.system.close_all_windows", return_value=3) as close_all:
+            self._ask_close_all(close_all)
+            handled, _sleep = handle_context_input("да", self.spoken.append)
+
+        self.assertTrue(handled)
+        close_all.assert_called_once_with()
+        self.assertEqual(self.spoken[-1], "Закрываю.")
+        self.assertFalse(is_in_context())
+
+    def test_no_cancels(self):
+        with patch("skills.system.close_all_windows") as close_all:
+            self._ask_close_all(close_all)
+            handled, _sleep = handle_context_input("нет", self.spoken.append)
+
+        self.assertTrue(handled)
+        close_all.assert_not_called()
+        self.assertEqual(self.spoken[-1], "Отменил.")
+        self.assertFalse(is_in_context())
+
+    def test_casual_agreement_does_not_close(self):
+        for phrase in ("точно", "конечно", "верно", "ага", "давай"):
+            with patch("skills.system.close_all_windows") as close_all:
+                self.spoken.clear()
+                self._ask_close_all(close_all)
+                handled, _sleep = handle_context_input(phrase, self.spoken.append)
+
+            close_all.assert_not_called()
+            self.assertFalse(handled, phrase)
+            self.assertEqual(self.spoken[-1], "Отменил.", phrase)
+
+    def test_other_command_cancels_and_goes_to_skills(self):
+        with patch("skills.system.close_all_windows") as close_all:
+            self._ask_close_all(close_all)
+            handled, _sleep = handle_context_input("включи свет", self.spoken.append)
+
+        close_all.assert_not_called()
+        self.assertEqual(self.spoken[-1], "Отменил.")
+        self.assertFalse(handled)
+        self.assertFalse(is_in_context())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -39,12 +39,17 @@ jarvis_crypto_ava_dip.json
 jarvis_crypto_probe.json
 jarvis_crypto_probe_paper.json
 jarvis_crypto_probe_pin.json
+jarvis_crypto_probe_tune.json
+jarvis_crypto_entry_arm.json
+jarvis_crypto_ava_exit.json
 jarvis_crypto_excluded.json
 jarvis_crypto_blacklist.json
 jarvis_crypto_anchor.json
 jarvis_crypto_settings.json
 jarvis_linear_settings.json
 jarvis_crypto_trades.*.bak-*.json
+probe-*.md
+research_linear_btc_trend_compare.py
 .conky_markets.cache
 .conky_markets.cache.lock
 .conky_markets.pnl.json

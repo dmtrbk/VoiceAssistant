@@ -43,7 +43,7 @@ _SHUTDOWN_YES = frozenset({"да", "да выключай", "выключай", 
 _SHUTDOWN_NO = frozenset({"нет", "не", "не надо", "отставить", "отмена", "погоди", "подожди"})
 
 
-def _shutdown_answer(text: str) -> str | None:
+def _yes_no_answer(text: str) -> str | None:
     """yes | no | None, где None — не ответ, а новая команда."""
     cleaned = normalize_utterance(text)
     if cleaned in _SHUTDOWN_YES:
@@ -63,7 +63,7 @@ def is_shutdown_text(text: str) -> bool:
 
 def confirm_shutdown(text: str, speak) -> tuple[bool, bool]:
     """Ответ на «Точно выключить компьютер?». Гасим машину только по явному «да»."""
-    answer = _shutdown_answer(text)
+    answer = _yes_no_answer(text)
     if answer == "yes":
         logging.info("[Система] Выключение подтверждено.")
         speak("Выключаю.")
@@ -76,6 +76,26 @@ def confirm_shutdown(text: str, speak) -> tuple[bool, bool]:
     if answer == "no":
         return True, True
     # Сказали не «нет», а новую команду — отдаём её навыкам, а не съедаем.
+    return False, True
+
+
+def confirm_close_all(text: str, speak) -> tuple[bool, bool]:
+    """Ответ на «Точно закрыть все окна?». Закрываем только по явному «да»."""
+    answer = _yes_no_answer(text)
+    if answer == "yes":
+        logging.info("[Система] Закрытие всех окон подтверждено.")
+        closed = close_all_windows()
+        if closed:
+            speak("Закрываю.")
+        else:
+            speak("Не нашёл.")
+        return True, True
+
+    logging.info("[Система] Закрытие всех окон отменено: '%s'", text)
+    speak("Отменил.")
+    if answer == "no":
+        return True, True
+    # Не «нет», а новая команда — отдаём её навыкам.
     return False, True
 
 
@@ -158,12 +178,15 @@ class SystemSkill(BaseSkill):
             return
 
         if window_action == "close_all":
-            logging.info("[Система] Закрываю все окна.")
-            closed = close_all_windows()
-            if closed:
-                context.speak("Закрываю.")
-            else:
-                context.speak("Не нашёл.")
+            # Необратимо (теряется несохранённая работа в окнах) — сперва подтвердить.
+            push_context(
+                name="system_close_all_confirm",
+                handler=confirm_close_all,
+                timeout_sec=20.0,
+                on_exit=lambda speak: speak("Отменил."),
+                expire_speak=context.alert_speak or context.speak,
+            )
+            context.speak("Точно закрыть все окна?")
             return
 
         # Закрытие и остановка приложений

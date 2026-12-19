@@ -6,9 +6,12 @@ from context_manager import clear_active_context, is_in_context, set_active_cont
 from runtime_state import register_voice_interrupt, reset_interrupt_hooks, speak_epoch
 from session_policy import (
     attention_timeout_sec,
+    echo_tail_sec,
+    is_post_reply_fragment,
     is_speaker_leak,
     should_expire_attention,
     voice_stop_goes_to_skill,
+    wake_barge_in_allowed,
 )
 from skills.games import GuessNumberGame
 
@@ -153,6 +156,76 @@ class TestSpeakerLeak(unittest.TestCase):
                 ducked_or_playing=True,
             )
         )
+
+
+class TestSelfTalkGuards(unittest.TestCase):
+    def test_reply_tail_is_longer_than_wake_tail(self):
+        self.assertEqual(
+            echo_tail_sec(
+                awaiting_followup=False,
+                session_active=True,
+                idle_tail=2.2,
+                wake_tail=0.35,
+                reply_tail=2.0,
+            ),
+            2.0,
+        )
+        self.assertEqual(
+            echo_tail_sec(
+                awaiting_followup=True,
+                session_active=True,
+                idle_tail=2.2,
+                wake_tail=0.35,
+                reply_tail=2.0,
+            ),
+            0.35,
+        )
+
+    def test_fragment_after_reply_does_not_go_to_model(self):
+        self.assertTrue(
+            is_post_reply_fragment(
+                "я рынок",
+                has_wake=False,
+                awaiting_followup=False,
+                seconds_since_speech=7.0,
+                window_sec=8.0,
+            )
+        )
+
+    def test_named_phrase_and_followup_command_pass(self):
+        self.assertFalse(
+            is_post_reply_fragment(
+                "приостановить",
+                has_wake=True,
+                awaiting_followup=False,
+                seconds_since_speech=1.0,
+                window_sec=8.0,
+            )
+        )
+        self.assertFalse(
+            is_post_reply_fragment(
+                "включи музыку",
+                has_wake=False,
+                awaiting_followup=True,
+                seconds_since_speech=1.0,
+                window_sec=8.0,
+            )
+        )
+
+    def test_long_followup_after_reply_still_passes(self):
+        self.assertFalse(
+            is_post_reply_fragment(
+                "поставь чайник на кухне пожалуйста",
+                has_wake=False,
+                awaiting_followup=False,
+                seconds_since_speech=3.0,
+                window_sec=8.0,
+            )
+        )
+
+    def test_quiet_wake_is_not_barge_in(self):
+        self.assertFalse(wake_barge_in_allowed(132.0, min_rms=800.0))
+        self.assertTrue(wake_barge_in_allowed(900.0, min_rms=800.0))
 
 
 class TestStopInGame(unittest.TestCase):

@@ -573,6 +573,16 @@ class AIChatSkill(BaseSkill):
                     if spoken_n >= max_sentences or spoken_chars >= max_chars:
                         return
                 buf = work + rest
+                # Не ждать точку: первое короткое место (~48 знаков) уже можно сказать.
+                early = work.strip()
+                if spoken_n == 0 and len(early) >= 48:
+                    cut = max(early.rfind(","), early.rfind(" "), early.rfind("—"))
+                    if cut >= 24:
+                        piece = early[:cut].strip(" ,—")
+                        work = early[cut:].lstrip(" ,—")
+                        buf = work + rest
+                        if piece:
+                            yield from flush_piece(piece)
                 if spoken_n >= max_sentences or spoken_chars >= max_chars:
                     return
 
@@ -838,6 +848,12 @@ class AIChatSkill(BaseSkill):
                             if aborted():
                                 break
                             parts.append(sent)
+                            if not parts[:-1]:
+                                try:
+                                    import voice_timing
+                                    voice_timing.mark("llm")
+                                except Exception:
+                                    pass
                             speak_func(sent)
                         cleaned_reply = " ".join(parts).strip()
                         streamed = True

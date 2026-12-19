@@ -12,6 +12,8 @@ class TestCryptoBrief(unittest.TestCase):
         self.assertTrue(wants_crypto_brief("разбери крипту"))
         self.assertTrue(wants_crypto_brief("подробный отчёт по крипте"))
         self.assertTrue(wants_crypto_brief("подробный отчет"))
+        self.assertTrue(wants_crypto_brief("отчет по крипте"))
+        self.assertTrue(wants_crypto_brief("отчёт по крипте"))
         self.assertFalse(wants_crypto_brief("что с криптой"))
 
     def test_registered_before_crypto(self):
@@ -19,38 +21,46 @@ class TestCryptoBrief(unittest.TestCase):
         self.assertIn("crypto_brief", OPTIONAL_IDS)
         self.assertEqual(skill_id_of(crypto_brief_skill), "crypto_brief")
 
-    def test_brief_mentions_entry_and_exit(self):
-        skill = mock.Mock()
-        skill._manual_holds = {"BTC"}
-        skill._wallet.side_effect = lambda with_earn=True: (
-            (120.0, [{
-                "ticker": "DOGE",
-                "name": "Дож",
-                "value": 40.0,
-                "price": 0.10,
-                "qty": 400.0,
-            }])
-            if with_earn
-            else (20.0, [])
-        )
-        skill._alt_bands.return_value = {"ma": 0.11, "z": -1.0}
+    def test_brief_is_results_and_trades_only(self):
         with (
-            mock.patch("jarvis_markets.crypto_brief.open_avg_costs", return_value={"DOGE": 0.09}),
-            mock.patch("jarvis_markets.crypto_brief.read_btc_dip", return_value={"qty": 0, "entry": 0}),
-            mock.patch("jarvis_markets.crypto_brief.read_sui_dip", return_value={"qty": 0, "entry": 0}),
-            mock.patch("jarvis_markets.crypto_brief._read_ticker_set", return_value={"ADA"}),
-            mock.patch("jarvis_markets.crypto_brief.read_lifetime_pnl", return_value=10.0),
+            mock.patch(
+                "jarvis_markets.crypto_brief._crypto_results",
+                return_value=(-2.0, -341.0),
+            ),
+            mock.patch(
+                "jarvis_markets.crypto_brief._linear_trade_rows",
+                return_value=[{
+                    "event": "close",
+                    "symbol": "ENAUSDT",
+                    "side": "short",
+                    "pnl": -1.2,
+                    "reason": "sl",
+                }],
+            ),
         ):
-            text = build_crypto_brief(skill)
-        self.assertIn("На счёте", text)
-        self.assertIn("Под проценты", text)
-        self.assertIn("Дож", text)
-        self.assertIn("от входа", text)
-        self.assertIn("До средней осталось", text)
-        self.assertIn("четырёх часов", text)
-        self.assertIn("Новые покупки закрыты", text)
-        self.assertIn("Кардано", text)
-        self.assertIn("Закрыто по журналу", text)
+            text = build_crypto_brief()
+        self.assertIn("За сутки", text)
+        self.assertIn("минус 2", text)
+        self.assertIn("С покупки", text)
+        self.assertIn("минус 341", text)
+        self.assertIn("Последние сделки", text)
+        self.assertIn("закрыл", text)
+        self.assertIn("по стопу", text)
+        self.assertNotIn("спот", text.lower())
+        self.assertNotIn("карман", text.lower())
+        self.assertNotIn("копитрейдинге", text)
+
+    def test_brief_empty_journal(self):
+        with (
+            mock.patch(
+                "jarvis_markets.crypto_brief._crypto_results",
+                return_value=(None, None),
+            ),
+            mock.patch("jarvis_markets.crypto_brief._linear_trade_rows", return_value=[]),
+        ):
+            text = build_crypto_brief()
+        self.assertIn("Цифр по крипте сейчас нет", text)
+        self.assertIn("Сделок в журнале нет", text)
 
     def test_execute_speaks(self):
         spoken: list[str] = []
