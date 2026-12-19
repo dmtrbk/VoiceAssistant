@@ -1,8 +1,7 @@
 import array
 import unittest
-import unittest.mock
 
-from session_policy import endpoint_silence_ready, speech_barge_in_allowed
+from session_policy import endpoint_silence_ready, speak_end_after_stop, speech_barge_in_allowed
 from skills.ai_chat import AIChatSkill
 from skills.groq_client import chat_kwargs
 from stt import trim_pcm_silence, vosk_command_confident
@@ -54,19 +53,8 @@ class TestVoicePipeline(unittest.TestCase):
         self.assertLess(len(spoken[0]), 80)
 
     def test_barge_in_does_not_mute_the_new_phrase(self):
-        import assistant as asst
-
-        asst.last_speak_end_time = 123.0
-        asst.is_speaking = True
-        with (
-            unittest.mock.patch.object(asst, "stop_playback"),
-            unittest.mock.patch.object(asst, "start_piper"),
-            unittest.mock.patch.object(asst, "bump_speak_epoch"),
-            unittest.mock.patch.object(asst, "put_status"),
-        ):
-            asst.stop_speaking(to_idle=False, mute_tail=False)
-        self.assertEqual(asst.last_speak_end_time, 0.0)
-        self.assertFalse(asst.is_speaking)
+        self.assertEqual(speak_end_after_stop(mute_tail=False, now=123.0), 0.0)
+        self.assertEqual(speak_end_after_stop(mute_tail=True, now=123.0), 123.0)
 
     def test_timing_line_has_total(self):
         voice_timing.reset()

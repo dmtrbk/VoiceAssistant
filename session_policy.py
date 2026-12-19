@@ -88,6 +88,13 @@ def speech_barge_in_allowed(phrase_rms: float, partial: str, *, min_rms: float) 
     return float(phrase_rms) >= float(min_rms)
 
 
+def speak_end_after_stop(*, mute_tail: bool, now: float) -> float:
+    """Метка конца своей речи. После barge-in 0: хвост эха не глушит новую фразу."""
+    if not mute_tail:
+        return 0.0
+    return float(now)
+
+
 def endpoint_silence_ready(
     *,
     partial: str,

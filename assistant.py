@@ -69,6 +69,7 @@ from session_policy import (
     is_post_reply_fragment,
     is_speaker_leak,
     should_expire_attention,
+    speak_end_after_stop,
     speech_barge_in_allowed,
     voice_stop_goes_to_skill,
     wake_barge_in_allowed,
@@ -235,7 +236,7 @@ def stop_speaking(to_idle=True, *, mute_tail=True):
         bump_speak_epoch()
         playback_interrupted = True
         is_speaking = False
-        last_speak_end_time = time.time() if mute_tail else 0.0
+        last_speak_end_time = speak_end_after_stop(mute_tail=mute_tail, now=time.time())
         spoken_now = last_spoken_text
         while True:
             try:
