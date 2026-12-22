@@ -122,11 +122,9 @@ def _env_voice_trade_default() -> bool:
 
 
 def _env_crypto_auto_trade_default() -> bool:
-    """Пустой флаг — автоторговля включена. Явный off её гасит."""
+    """Пустой флаг контур не включает. Старт только при явном on и desk_enabled."""
     raw = (os.getenv("CRYPTO_AUTO_TRADE") or os.getenv("BYBIT_AUTO_TRADE") or "").strip().lower()
-    if raw in {"0", "false", "no", "off"}:
-        return False
-    return True
+    return raw in {"1", "true", "yes", "on"}
 
 
 def _env_crypto_voice_trade_default() -> bool:

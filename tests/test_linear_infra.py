@@ -567,8 +567,8 @@ class TestLinearInfra(unittest.TestCase):
         port.state.kill_reason = "test"
         rest = BybitRest(testnet=True, api_key="k", api_secret="s")
         ex = LinearExecutor(rest, cfg, InstrumentCache(lambda *a, **k: {}), AccountGuard(rest, cfg), portfolio=port)
-        out = ex.place_entry_postonly(_sig("ZECUSDT", 1), bar_ts=1, bbo_bid=99, bbo_ask=101)
-        self.assertIsNone(out)
+        with self.assertRaises(RuntimeError):
+            ex.place_entry_postonly(_sig("ZECUSDT", 1), bar_ts=1, bbo_bid=99, bbo_ask=101)
         self.assertEqual(ex.orders, {})
 
     def test_funding_interval_4h_ena_vs_8h_zec(self):
@@ -686,14 +686,14 @@ class TestLinearInfra(unittest.TestCase):
         self.assertIsNotNone(signal_at_bar("ZECUSDT", frame(long=True), i, btc(up=False), off))
 
 
-class TestLinearStartNetRetry(unittest.TestCase):
-    """TZ13: DNS/сеть на старте не роняет поток desk."""
+class TestLinearStartCloseOnly(unittest.TestCase):
+    """Старт сопровождения не греет вход и без ключей не крутит цикл."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
-    def test_start_retries_name_resolution_then_succeeds(self):
+    def test_start_without_keys_does_not_open(self):
         from jarvis_markets.crypto.linear.desk_linear import LinearDesk
 
         cfg = LinearConfig(
@@ -705,50 +705,11 @@ class TestLinearStartNetRetry(unittest.TestCase):
         )
         cfg.runtime_dir.mkdir(parents=True, exist_ok=True)
         desk = LinearDesk(cfg)
-
-        calls = {"n": 0}
-
-        def flaky_refresh(_symbols):
-            calls["n"] += 1
-            if calls["n"] <= 2:
-                raise ConnectionError(
-                    "HTTPSConnectionPool(host='api.bybit.com', port=443): "
-                    "Failed to resolve 'api.bybit.com' "
-                    "([Errno -3] NameResolutionError)"
-                )
-
-        desk.instruments.refresh = flaky_refresh  # type: ignore[method-assign]
-        desk.instruments.min_usd = lambda _s, _px: 5.0  # type: ignore[method-assign]
-        desk._sleep_interruptible = lambda _s: None  # type: ignore[method-assign]
-        desk._rebuild_features = lambda: None  # type: ignore[method-assign]
-        desk._restore_paper_books = lambda: False  # type: ignore[method-assign]
-        desk._loop = lambda: None  # type: ignore[method-assign]
-        desk.tape.set_symbols = lambda *_a, **_k: None  # type: ignore[method-assign]
-        desk.tape.set_handlers = lambda *_a, **_k: None  # type: ignore[method-assign]
-        desk.tape.start = lambda: None  # type: ignore[method-assign]
-
-        fake_ohlc = {
-            "ZECUSDT": {
-                "15m": pd.DataFrame([{"ts": 1, "close": 100.0}]),
-                "1h": pd.DataFrame([{"ts": 1, "close": 100.0}]),
-                "4h": pd.DataFrame([{"ts": 1, "close": 100.0}]),
-            },
-            "BTCUSDT": {
-                "15m": pd.DataFrame([{"ts": 1, "close": 50000.0}]),
-                "1h": pd.DataFrame([{"ts": 1, "close": 50000.0}]),
-                "4h": pd.DataFrame([{"ts": 1, "close": 50000.0}]),
-            },
-        }
-
-        with mock.patch(
-            "jarvis_markets.crypto.linear.desk_linear.warm_universe",
-            return_value=fake_ohlc,
-        ):
-            desk.start()
-
-        self.assertEqual(calls["n"], 3)
-        self.assertIsNotNone(desk.paper)
-        self.assertAlmostEqual(float(desk.paper.equity), 120.0, places=2)
+        desk.rest.api_key = ""
+        desk.rest.api_secret = ""
+        desk._loop = lambda: (_ for _ in ()).throw(AssertionError("loop must not start"))  # type: ignore
+        desk.start()
+        self.assertIsNone(desk.paper)
 
 
 if __name__ == "__main__":

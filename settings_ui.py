@@ -686,7 +686,7 @@ class SettingsWindow(QWidget):
         self._add_text_toggle(
             col,
             "Сделки голосом",
-            "«Купи биткоин» ставит спот на Bybit. Выключено — только курс.",
+            "Закрытие фьючерса и SL/TP после подтверждения. Вход голосом не открывается. Выключено — только просмотр.",
             voice_box,
         )
 
@@ -699,7 +699,7 @@ class SettingsWindow(QWidget):
         self._add_text_toggle(
             col,
             "Linear-контур",
-            "USDT Perps paper/live (Core-2). Спот-алго в архиве; фон WS/reconcile/Earn живой.",
+            "Сопровождение уже открытых USDT-позиций: закрытие плюса и минуса. Вход стол не ставит. Пока выкл — сам ордера не шлёт.",
             linear_box,
         )
 

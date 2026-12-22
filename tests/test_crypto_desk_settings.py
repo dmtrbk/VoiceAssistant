@@ -4,6 +4,7 @@
 import os
 import tempfile
 import unittest
+from dataclasses import replace
 
 from jarvis_markets.crypto import desk_policy as policy
 from jarvis_markets.crypto.linear import settings_store as linear_store
@@ -159,7 +160,10 @@ class TestLinearSettings(unittest.TestCase):
     def test_defaults_and_update(self):
         data = linear_store.current()
         self.assertTrue(data.paper)
-        self.assertTrue(data.desk_enabled)
+        self.assertFalse(data.desk_enabled)
+        self.assertEqual(data.profit_arm_pct, linear_store.DEFAULTS.profit_arm_pct)
+        self.assertEqual(data.trail_pct, 1.5)
+        self.assertEqual(linear_store.clamp_settings(replace(data, trail_pct=0.5)).trail_pct, 1.5)
         self.assertEqual(data.symbols, linear_store.DEFAULTS.symbols)
         self.assertEqual(data.sizing_mode, "fixed")
         self.assertEqual(data.leg_usd, linear_store.DEFAULTS.leg_usd)
@@ -173,6 +177,7 @@ class TestLinearSettings(unittest.TestCase):
         loaded = linear_store.current()
         self.assertEqual(loaded.leg_usd, 55.0)
         self.assertIn("LIVE", linear_store.status_line())
+        self.assertIn("контур выкл", linear_store.status_line())
 
     def test_to_linear_config(self):
         linear_store.update(symbols="ZECUSDT", shadow_on=False, kill_daily_loss_usd=10)
