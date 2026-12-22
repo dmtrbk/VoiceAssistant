@@ -193,11 +193,63 @@ class TestLongPolicy(unittest.TestCase):
         self.assertEqual(closer.action, "tighten_stop")
         self.assertLessEqual(float(closer.stop_price or 0), fourth + 1e-12)
 
+    def test_breakeven_waits_for_one_percent_move(self):
+        params = ExitParams(taker_fee=TYPICAL_TAKER_FEE, be_extra_usd=BE_EXTRA_USD)
+        state = ManageState(first_seen=0, best_mark=100.4)
+        decide_long(
+            entry=100.0,
+            mark=100.4,
+            pnl=0.40,
+            liq=40,
+            stop_loss=0,
+            state=state,
+            params=params,
+            now=1,
+            size=1,
+            add_trigger_usd=1.0,
+        )
+        self.assertFalse(state.be_armed)
+
+    def test_dump_without_bounce_counts_each_step(self):
+        params = ExitParams(loss_stop_pct=2.0)
+        trigger = 0.30
+        state = ManageState(first_seen=0, best_mark=1.0)
+        hits = []
+        for i, loss in enumerate((-0.31, -0.62, -0.93, -1.24)):
+            decision = decide_long(
+                entry=1.0,
+                mark=0.90,
+                pnl=loss,
+                liq=0.2,
+                stop_loss=0,
+                state=state,
+                params=params,
+                now=float(i),
+                size=20,
+                add_trigger_usd=trigger,
+            )
+            hits.append((decision.action, decision.reason))
+            if decision.action == "add":
+                state.add_count += 1
+        self.assertEqual(hits[:3], [("add", "long_add")] * 3)
+        self.assertEqual(hits[3], ("close_all", "add_stop"))
+
+    def test_step_narrows_when_liq_is_inside_fourth_step(self):
+        from jarvis_markets.crypto.linear.close_policy import loss_step_pct
+
+        params = ExitParams(loss_stop_pct=4.0)
+        wide = loss_step_pct(side="long", entry=100.0, liq=70.0, params=params)
+        self.assertEqual(wide, 4.0)
+        narrow = loss_step_pct(side="long", entry=100.0, liq=90.0, params=params)
+        self.assertEqual(narrow, 2.0)
+        tight = loss_step_pct(side="long", entry=100.0, liq=96.0, params=params)
+        self.assertEqual(tight, 1.5)
+
     def test_breakeven_closes_whole_long(self):
         params = ExitParams(taker_fee=TYPICAL_TAKER_FEE, be_extra_usd=BE_EXTRA_USD)
         size = 10.0
         entry = 100.0
-        mark = 100.3
+        mark = 101.2
         threshold = be_arm_threshold_usd(size=size, entry=entry, mark=mark, params=params)
         pnl = (mark - entry) * size
         self.assertGreaterEqual(pnl, threshold)
@@ -372,6 +424,18 @@ class TestLongDesk(unittest.TestCase):
         self.assertEqual(closes[0]["side"], "Sell")
         self.assertTrue(closes[0]["reduceOnly"])
         self.assertEqual(closes[0]["qty"], "38")
+
+    def test_skipped_long_add_still_counts_touch(self):
+        self.positions[0]["markPrice"] = "0.50"
+        self.positions[0]["unrealisedPnl"] = "-10"
+        self.desk.instruments.get = lambda _symbol: type(  # type: ignore[method-assign]
+            "Inst",
+            (),
+            {"min_qty": 1, "min_notional": 20, "qty_step": 1},
+        )()
+        self.desk.supervise_once(now=100)
+        self.assertEqual(self._creates(), [])
+        self.assertEqual(self.desk._manage[("HOMEUSDT", 0)].add_count, 1)
 
     def test_long_add_refused_without_open_long(self):
         self.positions = []

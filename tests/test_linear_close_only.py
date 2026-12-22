@@ -205,7 +205,7 @@ class TestClosePolicy(unittest.TestCase):
         params = ExitParams(taker_fee=TYPICAL_TAKER_FEE, be_extra_usd=BE_EXTRA_USD)
         size = 10.0
         entry = 100.0
-        mark = 99.7
+        mark = 98.8
         threshold = be_arm_threshold_usd(size=size, entry=entry, mark=mark, params=params)
         pnl = (entry - mark) * size
         self.assertGreaterEqual(pnl, threshold)
@@ -263,6 +263,46 @@ class TestClosePolicy(unittest.TestCase):
             round_qty=lambda q: float(int(q)),
         )
         self.assertIsNone(too_big)
+
+    def test_breakeven_waits_for_one_percent_even_if_fees_covered(self):
+        params = ExitParams(taker_fee=TYPICAL_TAKER_FEE, be_extra_usd=BE_EXTRA_USD)
+        state = ManageState(first_seen=0, best_mark=99.6)
+        decide_exit(
+            side="short",
+            entry=100.0,
+            mark=99.6,
+            pnl=0.40,
+            liq=200,
+            stop_loss=0,
+            state=state,
+            params=params,
+            now=1,
+            size=1,
+        )
+        self.assertFalse(state.be_armed)
+
+    def test_short_dump_without_bounce_counts_each_step(self):
+        state = ManageState(first_seen=0, best_mark=1.0)
+        hits = []
+        for i, loss in enumerate((-1.1, -2.2, -3.3, -4.4)):
+            decision = decide_exit(
+                side="short",
+                entry=1.0,
+                mark=1.06,
+                pnl=loss,
+                liq=3.0,
+                stop_loss=0,
+                state=state,
+                params=ExitParams(),
+                now=float(i),
+                size=20,
+                add_trigger_usd=1.0,
+            )
+            hits.append((decision.action, decision.reason))
+            if decision.action == "add":
+                state.add_count += 1
+        self.assertEqual(hits[:3], [("add", "short_add")] * 3)
+        self.assertEqual(hits[3], ("close_all", "add_stop"))
 
     def test_three_short_adds_then_stop_on_fourth(self):
         params = ExitParams()
