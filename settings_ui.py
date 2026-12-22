@@ -101,7 +101,6 @@ class SettingsWindow(QWidget):
         self.setMinimumWidth(440)
         self.setMinimumHeight(480)
         self.resize(480, 620)
-        self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowStaysOnTopHint)
         self._apply_theme()
 
         self._model_combo: QComboBox | None = None
