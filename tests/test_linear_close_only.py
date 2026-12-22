@@ -523,6 +523,25 @@ class TestCloseOnlyDesk(unittest.TestCase):
         self.assertIn("| вход | HOMEUSDT | short |", trades)
         self.assertIn("| стоп | HOMEUSDT | short |", trades)
 
+    def test_paper_stop_sends_telegram(self):
+        sent: list[str] = []
+        self.desk.cfg.paper = True
+        self.positions = [
+            _row("HOMEUSDT", side="Sell", size="20", entry="1", mark="0.96", pnl="0.8", liq="3", sl="0")
+        ]
+        with patch("skills.utils.telegram_configured", return_value=True), patch(
+            "skills.utils.send_telegram_notification",
+            side_effect=lambda text, **_k: sent.append(text) or True,
+        ):
+            self.desk.supervise_once(now=100)
+        self.assertTrue(any("Linear открытие" in text for text in sent))
+        stops = [text for text in sent if text.startswith("Linear стоп")]
+        self.assertEqual(len(stops), 1)
+        self.assertIn("HOMEUSDT short", stops[0])
+        self.assertIn("причина", stops[0])
+        paths = [path for _m, path, _b in self.signed_calls]
+        self.assertNotIn("/v5/position/trading-stop", paths)
+
     def test_telegram_summary_on_open_and_close(self):
         sent: list[str] = []
         self.positions = [
@@ -533,8 +552,7 @@ class TestCloseOnlyDesk(unittest.TestCase):
             side_effect=lambda text, **_k: sent.append(text) or True,
         ):
             self.desk.supervise_once(now=100)
-            self.assertEqual(len(sent), 1)
-            opened = sent[0]
+            opened = next(text for text in sent if text.startswith("Linear открытие"))
             self.assertIn("Linear открытие", opened)
             self.assertIn("HOMEUSDT short", opened)
             self.assertIn("qty 20", opened)
@@ -588,8 +606,7 @@ class TestCloseOnlyDesk(unittest.TestCase):
             self.desk.rest.signed = closed  # type: ignore[method-assign]
             self.desk.executor.rest.signed = closed  # type: ignore[method-assign]
             self.desk.supervise_once(now=110)
-        self.assertEqual(len(sent), 2)
-        closed_text = sent[1]
+        closed_text = next(text for text in sent if text.startswith("Linear закрытие"))
         self.assertIn("Linear закрытие", closed_text)
         self.assertIn("HOMEUSDT short", closed_text)
         self.assertIn("qty 20", closed_text)
@@ -655,13 +672,13 @@ class TestCloseOnlyDesk(unittest.TestCase):
             self.desk.rest.signed = stopped  # type: ignore[method-assign]
             self.desk.executor.rest.signed = stopped  # type: ignore[method-assign]
             self.desk.supervise_once(now=110)
-        self.assertEqual(len(sent), 2)
-        self.assertIn("Linear закрытие", sent[1])
-        self.assertIn("HOMEUSDT long", sent[1])
-        self.assertIn("вход 100", sent[1])
-        self.assertIn("выход 98", sent[1])
-        self.assertIn("pnl с комиссиями -0.4", sent[1])
-        self.assertIn("причина стоп", sent[1])
+        closed_text = next(text for text in sent if text.startswith("Linear закрытие"))
+        self.assertIn("Linear закрытие", closed_text)
+        self.assertIn("HOMEUSDT long", closed_text)
+        self.assertIn("вход 100", closed_text)
+        self.assertIn("выход 98", closed_text)
+        self.assertIn("pnl с комиссиями -0.4", closed_text)
+        self.assertIn("причина стоп", closed_text)
         self.assertEqual(self._creates(), [])
 
     def test_paper_telegram_summary_on_open_and_close(self):
@@ -675,9 +692,9 @@ class TestCloseOnlyDesk(unittest.TestCase):
             side_effect=lambda text, **_k: sent.append(text) or True,
         ):
             self.desk.supervise_once(now=100)
-            self.assertEqual(len(sent), 1)
-            self.assertIn("Linear открытие", sent[0])
-            self.assertIn("HOMEUSDT long", sent[0])
+            opened = next(text for text in sent if text.startswith("Linear открытие"))
+            self.assertIn("Linear открытие", opened)
+            self.assertIn("HOMEUSDT long", opened)
             self.positions = []
 
             def closed(method, path, params=None):
@@ -724,13 +741,13 @@ class TestCloseOnlyDesk(unittest.TestCase):
             self.desk.rest.signed = closed  # type: ignore[method-assign]
             self.desk.executor.rest.signed = closed  # type: ignore[method-assign]
             self.desk.supervise_once(now=110)
-        self.assertEqual(len(sent), 2)
-        self.assertIn("Linear закрытие", sent[1])
-        self.assertIn("HOMEUSDT long", sent[1])
-        self.assertIn("вход 100", sent[1])
-        self.assertIn("выход 96", sent[1])
-        self.assertIn("pnl с комиссиями -0.5", sent[1])
-        self.assertIn("причина ручное", sent[1])
+        closed_text = next(text for text in sent if text.startswith("Linear закрытие"))
+        self.assertIn("Linear закрытие", closed_text)
+        self.assertIn("HOMEUSDT long", closed_text)
+        self.assertIn("вход 100", closed_text)
+        self.assertIn("выход 96", closed_text)
+        self.assertIn("pnl с комиссиями -0.5", closed_text)
+        self.assertIn("причина ручное", closed_text)
         paths = [path for _m, path, _b in self.signed_calls]
         self.assertNotIn("/v5/order/create", paths)
         self.assertNotIn("/v5/position/trading-stop", paths)
@@ -999,6 +1016,7 @@ class TestCloseOnlyDesk(unittest.TestCase):
         self.assertFalse(any(path == "/v5/order/create" for _m, path, _b in self.signed_calls))
 
     def test_manual_close_is_not_logged_as_stop(self):
+        sent: list[str] = []
         self.positions = [
             _row("ZESTUSDT", side="Buy", size="55", entry="0.1075", mark="0.1100", pnl="0.14", liq="0", sl="0.1091")
         ]
@@ -1023,7 +1041,7 @@ class TestCloseOnlyDesk(unittest.TestCase):
                                 "execQty": "55",
                                 "closedSize": "55",
                                 "execTime": "1797937468462",
-                                "createType": "CreateByUser",
+                                "createType": "CreateByClosing",
                                 "stopOrderType": "",
                             }
                         ]
@@ -1048,14 +1066,157 @@ class TestCloseOnlyDesk(unittest.TestCase):
 
         self.desk.rest.signed = manual  # type: ignore[method-assign]
         self.desk.executor.rest.signed = manual  # type: ignore[method-assign]
-        self.desk.supervise_once(now=1_797_937_470)
+        with patch("skills.utils.telegram_configured", return_value=True), patch(
+            "skills.utils.send_telegram_notification",
+            side_effect=lambda text, **_k: sent.append(text) or True,
+        ):
+            self.desk.supervise_once(now=1_797_937_470)
         self.assertEqual(self._stop_fills(), [])
         trades = (self.cfg.runtime_dir / "trades.log").read_text(encoding="utf-8")
         self.assertIn("| ручное закрытие | ZESTUSDT | long |", trades)
         self.assertIn("цена=0.11", trades)
         self.assertIn("pnl=0.12", trades)
         self.assertNotIn("| стоп сработал |", trades)
+        closed = [text for text in sent if text.startswith("Linear закрытие")]
+        self.assertEqual(len(closed), 1)
+        self.assertIn("ZESTUSDT long", closed[0])
+        self.assertIn("причина ручное", closed[0])
         self.assertEqual(self._creates(), [])
+
+    def test_not_modified_stop_does_not_hide_manual_close(self):
+        sent: list[str] = []
+        self.positions = [
+            _row("HOMEUSDT", side="Sell", size="20", entry="1", mark="0.96", pnl="0.8", liq="3", sl="0"),
+            _row("ZESTUSDT", side="Buy", size="55", entry="0.1075", mark="0.1100", pnl="0.14", liq="0", sl="0.1091"),
+        ]
+        self.desk.supervise_once(now=1_797_937_460)
+        self.positions = [
+            _row("HOMEUSDT", side="Sell", size="20", entry="1", mark="0.96", pnl="0.8", liq="3", sl="0"),
+        ]
+
+        def blocked(method, path, params=None):
+            body = dict(params or {})
+            self.signed_calls.append((method, path, body))
+            if path == "/v5/position/trading-stop":
+                raise RuntimeError("/v5/position/trading-stop 34040 not modified")
+            if path == "/v5/position/list":
+                return {"retCode": 0, "result": {"list": list(self.positions)}}
+            if path == "/v5/execution/list":
+                return {
+                    "retCode": 0,
+                    "result": {
+                        "list": [
+                            {
+                                "symbol": "ZESTUSDT",
+                                "orderId": "user-close",
+                                "side": "Sell",
+                                "execPrice": "0.110",
+                                "execQty": "55",
+                                "closedSize": "55",
+                                "execTime": "1797937468462",
+                                "createType": "CreateByClosing",
+                                "stopOrderType": "",
+                            }
+                        ]
+                    },
+                }
+            if path == "/v5/position/closed-pnl":
+                return {
+                    "retCode": 0,
+                    "result": {
+                        "list": [
+                            {
+                                "symbol": "ZESTUSDT",
+                                "orderId": "user-close",
+                                "avgExitPrice": "0.110",
+                                "closedPnl": "0.12",
+                                "qty": "55",
+                            }
+                        ]
+                    },
+                }
+            return self._signed(method, path, params)
+
+        self.desk.rest.signed = blocked  # type: ignore[method-assign]
+        self.desk.executor.rest.signed = blocked  # type: ignore[method-assign]
+        with patch("skills.utils.telegram_configured", return_value=True), patch(
+            "skills.utils.send_telegram_notification",
+            side_effect=lambda text, **_k: sent.append(text) or True,
+        ):
+            self.desk.supervise_once(now=1_797_937_470)
+        trades = (self.cfg.runtime_dir / "trades.log").read_text(encoding="utf-8")
+        self.assertIn("| ручное закрытие | ZESTUSDT | long |", trades)
+        closed = [text for text in sent if text.startswith("Linear закрытие")]
+        self.assertEqual(len(closed), 1)
+        self.assertIn("причина ручное", closed[0])
+
+    def test_side_flip_logs_manual_close_and_new_entry(self):
+        sent: list[str] = []
+        self.positions = [
+            _row("BMTUSDT", side="Buy", size="853", entry="0.016384", mark="0.0163", pnl="-0.07", liq="0.01", sl="0.01393")
+        ]
+        self.desk.supervise_once(now=1_797_937_460)
+        self.positions = [
+            _row("BMTUSDT", side="Sell", size="869", entry="0.016098", mark="0.0162", pnl="-0.09", liq="0.05", sl="0")
+        ]
+
+        def flipped(method, path, params=None):
+            body = dict(params or {})
+            self.signed_calls.append((method, path, body))
+            if path == "/v5/position/list":
+                return {"retCode": 0, "result": {"list": list(self.positions)}}
+            if path == "/v5/execution/list":
+                return {
+                    "retCode": 0,
+                    "result": {
+                        "list": [
+                            {
+                                "symbol": "BMTUSDT",
+                                "orderId": "manual-bmt",
+                                "side": "Sell",
+                                "execPrice": "0.016118",
+                                "execQty": "853",
+                                "closedSize": "853",
+                                "execTime": "1797937468462",
+                                "createType": "CreateByClosing",
+                                "stopOrderType": "",
+                            }
+                        ]
+                    },
+                }
+            if path == "/v5/position/closed-pnl":
+                return {
+                    "retCode": 0,
+                    "result": {
+                        "list": [
+                            {
+                                "symbol": "BMTUSDT",
+                                "orderId": "manual-bmt",
+                                "avgExitPrice": "0.016118",
+                                "closedPnl": "-0.25739463",
+                                "qty": "853",
+                            }
+                        ]
+                    },
+                }
+            return self._signed(method, path, params)
+
+        self.desk.rest.signed = flipped  # type: ignore[method-assign]
+        self.desk.executor.rest.signed = flipped  # type: ignore[method-assign]
+        with patch("skills.utils.telegram_configured", return_value=True), patch(
+            "skills.utils.send_telegram_notification",
+            side_effect=lambda text, **_k: sent.append(text) or True,
+        ):
+            self.desk.supervise_once(now=1_797_937_470)
+        trades = (self.cfg.runtime_dir / "trades.log").read_text(encoding="utf-8")
+        self.assertIn("| ручное закрытие | BMTUSDT | long |", trades)
+        self.assertIn("| вход | BMTUSDT | short |", trades)
+        closed = [text for text in sent if text.startswith("Linear закрытие")]
+        self.assertEqual(len(closed), 1)
+        self.assertIn("BMTUSDT long", closed[0])
+        self.assertIn("причина ручное", closed[0])
+        opened = [text for text in sent if text.startswith("Linear открытие") and "BMTUSDT short" in text]
+        self.assertEqual(len(opened), 1)
 
     def test_unknown_close_does_not_log_stop(self):
         self.positions = [
