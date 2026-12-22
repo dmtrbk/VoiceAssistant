@@ -1330,6 +1330,48 @@ class TestCloseOnlyDesk(unittest.TestCase):
         trades = (self.cfg.runtime_dir / "trades.log").read_text(encoding="utf-8")
         self.assertNotIn("не закрывать снят", trades)
 
+    def test_no_close_flag_clears_when_position_closes(self):
+        from jarvis_markets.crypto.linear.hold_flags import no_close_enabled, set_no_close
+
+        sent: list[str] = []
+        set_no_close("LONGXIAUSDT", True, source="test", runtime_dir=self.cfg.runtime_dir, notify=False)
+        self.positions = [
+            _row("LONGXIAUSDT", side="Sell", size="567", entry="0.01233", mark="0.01240", pnl="-0.04", liq="0.02", sl="0")
+        ]
+        self.desk.supervise_once(now=100)
+        self.assertTrue(no_close_enabled("LONGXIAUSDT", self.cfg.runtime_dir))
+        self.positions = []
+        with patch("skills.utils.telegram_configured", return_value=True), patch(
+            "skills.utils.send_telegram_notification",
+            side_effect=lambda text, **_k: sent.append(text) or True,
+        ):
+            self.desk.supervise_once(now=110)
+        self.assertFalse(no_close_enabled("LONGXIAUSDT", self.cfg.runtime_dir))
+        trades = (self.cfg.runtime_dir / "trades.log").read_text(encoding="utf-8")
+        self.assertIn("не закрывать снят, позиция закрыта", trades)
+        cleared = [text for text in sent if "позиция закрыта" in text]
+        self.assertEqual(len(cleared), 1)
+        self.assertIn("LONGXIAUSDT", cleared[0])
+
+    def test_new_position_does_not_inherit_no_close_flag(self):
+        from jarvis_markets.crypto.linear.hold_flags import no_close_enabled, set_no_close
+
+        set_no_close("LONGXIAUSDT", True, source="test", runtime_dir=self.cfg.runtime_dir, notify=False)
+        self.positions = [
+            _row("LONGXIAUSDT", side="Sell", size="567", entry="0.01233", mark="0.01240", pnl="-0.04", liq="0.02", sl="0")
+        ]
+        self.desk.supervise_once(now=100)
+        self.positions = [
+            _row("LONGXIAUSDT", side="Buy", size="551", entry="0.01273", mark="0.01270", pnl="-0.02", liq="0.006", sl="0")
+        ]
+        self.desk.supervise_once(now=110)
+        self.assertFalse(no_close_enabled("LONGXIAUSDT", self.cfg.runtime_dir))
+        trades = (self.cfg.runtime_dir / "trades.log").read_text(encoding="utf-8")
+        self.assertIn("не закрывать снят, позиция закрыта", trades)
+        stops = [body for _m, path, body in self.signed_calls if path == "/v5/position/trading-stop"]
+        self.assertTrue(stops)
+        self.assertNotEqual(stops[-1].get("stopLoss"), "0")
+
     def test_no_close_flag_off_allows_close(self):
         from jarvis_markets.crypto.linear.hold_flags import set_no_close
 

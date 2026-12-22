@@ -8,6 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from jarvis_markets.crypto.linear.hold_flags import (
+    bind_no_close,
+    flag_binding,
     no_close_enabled,
     parse_hold_command,
     set_no_close,
@@ -66,6 +68,24 @@ class TestHoldFlagCommand(unittest.TestCase):
             trades = (root / "trades.log").read_text(encoding="utf-8")
             self.assertIn("не закрывать снят, трейл 2.2%", trades)
             self.assertIn("источник=стол", trades)
+
+    def test_flag_binds_to_position_side(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            set_no_close("LONGXIAUSDT", True, source="test", runtime_dir=root, notify=False)
+            self.assertIsNone(flag_binding("LONGXIAUSDT", root))
+            bind_no_close("LONGXIAUSDT", side="short", position_idx=0, runtime_dir=root)
+            self.assertEqual(flag_binding("LONGXIAUSDT", root), {"side": "short", "position_idx": 0})
+            text = set_no_close(
+                "LONGXIAUSDT",
+                False,
+                source="стол",
+                runtime_dir=root,
+                notify=False,
+                why="позиция закрыта",
+            )
+            self.assertIn("позиция закрыта", text)
+            self.assertIsNone(flag_binding("LONGXIAUSDT", root))
 
 
 if __name__ == "__main__":
