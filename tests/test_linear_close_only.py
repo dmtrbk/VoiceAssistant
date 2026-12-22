@@ -1218,6 +1218,35 @@ class TestCloseOnlyDesk(unittest.TestCase):
         opened = [text for text in sent if text.startswith("Linear открытие") and "BMTUSDT short" in text]
         self.assertEqual(len(opened), 1)
 
+    def test_manual_add_logs_and_sends_telegram(self):
+        sent: list[str] = []
+        self.positions = [
+            _row("LONGXIAUSDT", side="Sell", size="592", entry="0.01182", mark="0.01207", pnl="-0.15", liq="0.04", sl="0")
+        ]
+        self.desk.supervise_once(now=100)
+        self.positions = [
+            _row("LONGXIAUSDT", side="Sell", size="1170", entry="0.0119435", mark="0.01211", pnl="-0.19", liq="0.04", sl="0")
+        ]
+        with patch("skills.utils.telegram_configured", return_value=True), patch(
+            "skills.utils.send_telegram_notification",
+            side_effect=lambda text, **_k: sent.append(text) or True,
+        ):
+            self.desk.supervise_once(now=130)
+            self.desk.supervise_once(now=140)
+        trades = (self.cfg.runtime_dir / "trades.log").read_text(encoding="utf-8")
+        self.assertEqual(trades.count("| докупка | LONGXIAUSDT | short |"), 1)
+        self.assertIn("qty=578", trades)
+        self.assertIn("размер=1170", trades)
+        self.assertIn("цена=0.0119435", trades)
+        added = [text for text in sent if text.startswith("Linear докупка")]
+        self.assertEqual(len(added), 1)
+        self.assertIn("LONGXIAUSDT short", added[0])
+        self.assertIn("добавлено 578", added[0])
+        self.assertIn("размер 1170", added[0])
+        self.assertIn("вход 0.0119435", added[0])
+        self.assertIn("Almaty", added[0])
+        self.assertEqual(self._creates(), [])
+
     def test_unknown_close_does_not_log_stop(self):
         self.positions = [
             _row("ZESTUSDT", side="Buy", size="55", entry="0.1075", mark="0.1100", pnl="0.14", liq="0", sl="0.1091")
