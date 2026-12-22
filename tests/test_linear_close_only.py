@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -615,6 +616,137 @@ class TestCloseOnlyDesk(unittest.TestCase):
         self.desk.release_owned_on_paper()
         cancelled = [body.get("orderId") for _m, path, body in self.signed_calls if path == "/v5/order/cancel"]
         self.assertEqual(cancelled, ["desk-1"])
+
+    def _events(self) -> list[dict]:
+        path = self.cfg.runtime_dir / "live_events.jsonl"
+        if not path.exists():
+            return []
+        rows = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                rows.append(json.loads(line))
+        return rows
+
+    def _stop_fills(self) -> list[dict]:
+        return [row for row in self._events() if row.get("type") == "stop_fill"]
+
+    def test_exchange_stop_fill_is_logged(self):
+        self.positions = [
+            _row("ZESTUSDT", side="Buy", size="55", entry="0.1075", mark="0.1092", pnl="0.09", liq="0", sl="0.1091")
+        ]
+        self.desk.supervise_once(now=1_797_937_460)
+        self.positions = []
+        exec_ms = 1_797_937_468_462
+
+        def closed(method, path, params=None):
+            body = dict(params or {})
+            self.signed_calls.append((method, path, body))
+            if path == "/v5/position/list":
+                return {"retCode": 0, "result": {"list": []}}
+            if path == "/v5/execution/list":
+                return {
+                    "retCode": 0,
+                    "result": {
+                        "list": [
+                            {
+                                "symbol": "ZESTUSDT",
+                                "orderId": "stop-1",
+                                "orderLinkId": "",
+                                "side": "Sell",
+                                "execPrice": "0.109",
+                                "execQty": "55",
+                                "closedSize": "55",
+                                "execTime": str(exec_ms),
+                                "createType": "CreateByStopLoss",
+                                "stopOrderType": "StopLoss",
+                            }
+                        ]
+                    },
+                }
+            if path == "/v5/position/closed-pnl":
+                return {
+                    "retCode": 0,
+                    "result": {
+                        "list": [
+                            {
+                                "symbol": "ZESTUSDT",
+                                "orderId": "stop-1",
+                                "avgExitPrice": "0.109",
+                                "closedPnl": "0.06940175",
+                                "qty": "55",
+                            }
+                        ]
+                    },
+                }
+            return self._signed(method, path, params)
+
+        self.desk.rest.signed = closed  # type: ignore[method-assign]
+        self.desk.executor.rest.signed = closed  # type: ignore[method-assign]
+        with self.assertLogs("jarvis_markets.crypto.linear.desk_linear", level="INFO") as caught:
+            self.desk.supervise_once(now=1_797_937_470)
+        fills = self._stop_fills()
+        self.assertEqual(len(fills), 1)
+        row = fills[0]
+        self.assertEqual(row["symbol"], "ZESTUSDT")
+        self.assertEqual(row["qty"], 55.0)
+        self.assertEqual(row["exec_price"], 0.109)
+        self.assertEqual(row["pnl"], 0.06940175)
+        self.assertEqual(row["exec_time_ms"], exec_ms)
+        self.assertEqual(row["create_type"], "CreateByStopLoss")
+        self.assertEqual(row["stop_order_type"], "StopLoss")
+        self.assertTrue(any("стоп сработал ZESTUSDT" in line and "0.109" in line for line in caught.output))
+        self.assertEqual(self._creates(), [])
+        self.assertFalse(any(path == "/v5/order/create" for _m, path, _b in self.signed_calls))
+
+    def test_manual_close_is_not_logged_as_stop(self):
+        self.positions = [
+            _row("ZESTUSDT", side="Buy", size="55", entry="0.1075", mark="0.1100", pnl="0.14", liq="0", sl="0.1091")
+        ]
+        self.desk.supervise_once(now=1_797_937_460)
+        self.positions = []
+
+        def manual(method, path, params=None):
+            body = dict(params or {})
+            self.signed_calls.append((method, path, body))
+            if path == "/v5/position/list":
+                return {"retCode": 0, "result": {"list": []}}
+            if path == "/v5/execution/list":
+                return {
+                    "retCode": 0,
+                    "result": {
+                        "list": [
+                            {
+                                "symbol": "ZESTUSDT",
+                                "orderId": "user-close",
+                                "side": "Sell",
+                                "execPrice": "0.110",
+                                "execQty": "55",
+                                "closedSize": "55",
+                                "execTime": "1797937468462",
+                                "createType": "CreateByUser",
+                                "stopOrderType": "",
+                            }
+                        ]
+                    },
+                }
+            return self._signed(method, path, params)
+
+        self.desk.rest.signed = manual  # type: ignore[method-assign]
+        self.desk.executor.rest.signed = manual  # type: ignore[method-assign]
+        self.desk.supervise_once(now=1_797_937_470)
+        self.assertEqual(self._stop_fills(), [])
+        self.assertEqual(self._creates(), [])
+
+    def test_unknown_close_does_not_log_stop(self):
+        self.positions = [
+            _row("ZESTUSDT", side="Buy", size="55", entry="0.1075", mark="0.1100", pnl="0.14", liq="0", sl="0.1091")
+        ]
+        self.desk.supervise_once(now=1_797_937_460)
+        self.positions = []
+        for i in range(5):
+            self.desk.supervise_once(now=1_797_937_470 + i)
+        self.assertEqual(self._stop_fills(), [])
+        self.assertEqual(self._creates(), [])
 
     def test_desk_disabled_does_not_start(self):
         with patch(
