@@ -366,6 +366,12 @@ class TestLongDesk(unittest.TestCase):
         signed.start()
         self.addCleanup(pub.stop)
         self.addCleanup(signed.stop)
+        tg_off = patch("skills.utils.telegram_configured", return_value=False)
+        tg_send = patch("skills.utils.send_telegram_notification", return_value=True)
+        tg_off.start()
+        tg_send.start()
+        self.addCleanup(tg_off.stop)
+        self.addCleanup(tg_send.stop)
         self.desk = LinearDesk(self.cfg)
         self.desk.rest.api_key = "k"
         self.desk.rest.api_secret = "s"

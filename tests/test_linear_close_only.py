@@ -391,6 +391,12 @@ class TestCloseOnlyDesk(unittest.TestCase):
         signed.start()
         self.addCleanup(pub.stop)
         self.addCleanup(signed.stop)
+        tg_off = patch("skills.utils.telegram_configured", return_value=False)
+        tg_send = patch("skills.utils.send_telegram_notification", return_value=True)
+        tg_off.start()
+        tg_send.start()
+        self.addCleanup(tg_off.stop)
+        self.addCleanup(tg_send.stop)
         self.desk = LinearDesk(self.cfg)
         self.desk.rest.api_key = "k"
         self.desk.rest.api_secret = "s"
@@ -516,6 +522,218 @@ class TestCloseOnlyDesk(unittest.TestCase):
         trades = (self.cfg.runtime_dir / "trades.log").read_text(encoding="utf-8")
         self.assertIn("| вход | HOMEUSDT | short |", trades)
         self.assertIn("| стоп | HOMEUSDT | short |", trades)
+
+    def test_telegram_summary_on_open_and_close(self):
+        sent: list[str] = []
+        self.positions = [
+            _row("HOMEUSDT", side="Sell", size="20", entry="1.25", mark="1.20", pnl="1", liq="3", sl="1.30")
+        ]
+        with patch("skills.utils.telegram_configured", return_value=True), patch(
+            "skills.utils.send_telegram_notification",
+            side_effect=lambda text, **_k: sent.append(text) or True,
+        ):
+            self.desk.supervise_once(now=100)
+            self.assertEqual(len(sent), 1)
+            opened = sent[0]
+            self.assertIn("Linear открытие", opened)
+            self.assertIn("HOMEUSDT short", opened)
+            self.assertIn("qty 20", opened)
+            self.assertIn("вход 1.25", opened)
+            self.assertIn("стоп 1.3", opened)
+            self.assertIn("Almaty", opened)
+            self.positions = []
+
+            def closed(method, path, params=None):
+                body = dict(params or {})
+                self.signed_calls.append((method, path, body))
+                if path == "/v5/position/list":
+                    return {"retCode": 0, "result": {"list": []}}
+                if path == "/v5/execution/list":
+                    return {
+                        "retCode": 0,
+                        "result": {
+                            "list": [
+                                {
+                                    "symbol": "HOMEUSDT",
+                                    "orderId": "desk-close",
+                                    "orderLinkId": "jvdesk-close-1",
+                                    "side": "Buy",
+                                    "execPrice": "1.10",
+                                    "execQty": "20",
+                                    "closedSize": "20",
+                                    "execTime": "100000",
+                                    "createType": "CreateByUser",
+                                    "stopOrderType": "",
+                                }
+                            ]
+                        },
+                    }
+                if path == "/v5/position/closed-pnl":
+                    return {
+                        "retCode": 0,
+                        "result": {
+                            "list": [
+                                {
+                                    "symbol": "HOMEUSDT",
+                                    "orderId": "desk-close",
+                                    "avgExitPrice": "1.10",
+                                    "closedPnl": "2.5",
+                                    "qty": "20",
+                                }
+                            ]
+                        },
+                    }
+                return self._signed(method, path, params)
+
+            self.desk.rest.signed = closed  # type: ignore[method-assign]
+            self.desk.executor.rest.signed = closed  # type: ignore[method-assign]
+            self.desk.supervise_once(now=110)
+        self.assertEqual(len(sent), 2)
+        closed_text = sent[1]
+        self.assertIn("Linear закрытие", closed_text)
+        self.assertIn("HOMEUSDT short", closed_text)
+        self.assertIn("qty 20", closed_text)
+        self.assertIn("вход 1.25", closed_text)
+        self.assertIn("выход 1.1", closed_text)
+        self.assertIn("pnl с комиссиями 2.5", closed_text)
+        self.assertIn("причина закрытие столом", closed_text)
+        self.assertEqual(self._creates(), [])
+
+    def test_telegram_summary_on_stop_close(self):
+        sent: list[str] = []
+        self.positions = [
+            _row("HOMEUSDT", side="Buy", size="9", entry="100", mark="99.2", pnl="-0.07", liq="40", sl="0")
+        ]
+        with patch("skills.utils.telegram_configured", return_value=True), patch(
+            "skills.utils.send_telegram_notification",
+            side_effect=lambda text, **_k: sent.append(text) or True,
+        ):
+            self.desk.supervise_once(now=100)
+            self.positions = []
+
+            def stopped(method, path, params=None):
+                body = dict(params or {})
+                self.signed_calls.append((method, path, body))
+                if path == "/v5/position/list":
+                    return {"retCode": 0, "result": {"list": []}}
+                if path == "/v5/execution/list":
+                    return {
+                        "retCode": 0,
+                        "result": {
+                            "list": [
+                                {
+                                    "symbol": "HOMEUSDT",
+                                    "orderId": "stop-home",
+                                    "side": "Sell",
+                                    "execPrice": "98",
+                                    "execQty": "9",
+                                    "closedSize": "9",
+                                    "execTime": "100000",
+                                    "createType": "CreateByStopLoss",
+                                    "stopOrderType": "StopLoss",
+                                }
+                            ]
+                        },
+                    }
+                if path == "/v5/position/closed-pnl":
+                    return {
+                        "retCode": 0,
+                        "result": {
+                            "list": [
+                                {
+                                    "symbol": "HOMEUSDT",
+                                    "orderId": "stop-home",
+                                    "avgExitPrice": "98",
+                                    "closedPnl": "-0.4",
+                                    "qty": "9",
+                                }
+                            ]
+                        },
+                    }
+                return self._signed(method, path, params)
+
+            self.desk.rest.signed = stopped  # type: ignore[method-assign]
+            self.desk.executor.rest.signed = stopped  # type: ignore[method-assign]
+            self.desk.supervise_once(now=110)
+        self.assertEqual(len(sent), 2)
+        self.assertIn("Linear закрытие", sent[1])
+        self.assertIn("HOMEUSDT long", sent[1])
+        self.assertIn("вход 100", sent[1])
+        self.assertIn("выход 98", sent[1])
+        self.assertIn("pnl с комиссиями -0.4", sent[1])
+        self.assertIn("причина стоп", sent[1])
+        self.assertEqual(self._creates(), [])
+
+    def test_paper_telegram_summary_on_open_and_close(self):
+        sent: list[str] = []
+        self.desk.cfg.paper = True
+        self.positions = [
+            _row("HOMEUSDT", side="Buy", size="9", entry="100", mark="97", pnl="-0.2", liq="40", sl="0")
+        ]
+        with patch("skills.utils.telegram_configured", return_value=True), patch(
+            "skills.utils.send_telegram_notification",
+            side_effect=lambda text, **_k: sent.append(text) or True,
+        ):
+            self.desk.supervise_once(now=100)
+            self.assertEqual(len(sent), 1)
+            self.assertIn("Linear открытие", sent[0])
+            self.assertIn("HOMEUSDT long", sent[0])
+            self.positions = []
+
+            def closed(method, path, params=None):
+                body = dict(params or {})
+                self.signed_calls.append((method, path, body))
+                if path == "/v5/position/list":
+                    return {"retCode": 0, "result": {"list": []}}
+                if path == "/v5/execution/list":
+                    return {
+                        "retCode": 0,
+                        "result": {
+                            "list": [
+                                {
+                                    "symbol": "HOMEUSDT",
+                                    "orderId": "user-home",
+                                    "side": "Sell",
+                                    "execPrice": "96",
+                                    "execQty": "9",
+                                    "closedSize": "9",
+                                    "execTime": "100000",
+                                    "createType": "CreateByUser",
+                                    "stopOrderType": "",
+                                }
+                            ]
+                        },
+                    }
+                if path == "/v5/position/closed-pnl":
+                    return {
+                        "retCode": 0,
+                        "result": {
+                            "list": [
+                                {
+                                    "symbol": "HOMEUSDT",
+                                    "orderId": "user-home",
+                                    "avgExitPrice": "96",
+                                    "closedPnl": "-0.5",
+                                    "qty": "9",
+                                }
+                            ]
+                        },
+                    }
+                return self._signed(method, path, params)
+
+            self.desk.rest.signed = closed  # type: ignore[method-assign]
+            self.desk.executor.rest.signed = closed  # type: ignore[method-assign]
+            self.desk.supervise_once(now=110)
+        self.assertEqual(len(sent), 2)
+        self.assertIn("Linear закрытие", sent[1])
+        self.assertIn("HOMEUSDT long", sent[1])
+        self.assertIn("вход 100", sent[1])
+        self.assertIn("выход 96", sent[1])
+        self.assertIn("pnl с комиссиями -0.5", sent[1])
+        self.assertIn("причина ручное", sent[1])
+        paths = [path for _m, path, _b in self.signed_calls]
+        self.assertNotIn("/v5/order/create", paths)
+        self.assertNotIn("/v5/position/trading-stop", paths)
 
     def test_profit_does_not_close_partial(self):
         self.positions = [
