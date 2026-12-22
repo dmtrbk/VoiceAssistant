@@ -137,12 +137,12 @@ class TestClosePolicy(unittest.TestCase):
         self.assertGreater(wide, 96.7)
 
     def test_trail_touch_closes_whole_not_part(self):
-        params = ExitParams(profit_arm_pct=1.0, trail_pct=1.5, loss_stop_pct=2.0)
+        params = ExitParams(profit_arm_pct=1.0, trail_pct=2.2, loss_stop_pct=2.0)
         state = ManageState(first_seen=0, best_mark=96.0, partial_done=False)
         decision = decide_exit(
             side="short",
             entry=100,
-            mark=97.6,
+            mark=98.2,
             pnl=2.4,
             liq=200,
             stop_loss=98.5,
@@ -155,8 +155,27 @@ class TestClosePolicy(unittest.TestCase):
         self.assertEqual(decision.reason, "trail")
         self.assertNotEqual(decision.action, "close_partial")
 
+    def test_trail_1_82_pct_does_not_close_short(self):
+        params = ExitParams(profit_arm_pct=1.0, trail_pct=1.5, loss_stop_pct=2.0)
+        state = ManageState(first_seen=0, best_mark=96.0, partial_done=False)
+        decision = decide_exit(
+            side="short",
+            entry=100,
+            mark=96.0 * (1.0 + 1.82 / 100.0),
+            pnl=2.2,
+            liq=200,
+            stop_loss=98.5,
+            state=state,
+            params=params,
+            now=1,
+            size=1,
+        )
+        self.assertEqual(MIN_TRAIL_PCT, 2.2)
+        self.assertNotEqual(decision.reason, "trail")
+        self.assertNotEqual(decision.action, "close_all")
+
     def test_profit_near_two_pct_does_not_close(self):
-        params = ExitParams(trail_pct=1.5, loss_stop_pct=2.0)
+        params = ExitParams(trail_pct=2.2, loss_stop_pct=2.0)
         state = ManageState(first_seen=0, best_mark=97.8)
         decision = decide_exit(
             side="short",
@@ -352,7 +371,7 @@ class TestCloseOnlyDesk(unittest.TestCase):
             loss_stop_pct=2.0,
             profit_arm_pct=1.0,
             profit_partial_frac=1.0 / 3.0,
-            trail_pct=1.5,
+            trail_pct=2.2,
             liq_buffer_pct=8.0,
             runtime_dir=Path(self.tmp.name),
         )
@@ -735,6 +754,12 @@ class TestCloseOnlyDesk(unittest.TestCase):
         self.assertEqual(row["create_type"], "CreateByStopLoss")
         self.assertEqual(row["stop_order_type"], "StopLoss")
         self.assertTrue(any("стоп сработал ZESTUSDT" in line and "0.109" in line for line in caught.output))
+        trades = (self.cfg.runtime_dir / "trades.log").read_text(encoding="utf-8")
+        self.assertIn("| вход | ZESTUSDT | long |", trades)
+        self.assertIn("| стоп сработал | ZESTUSDT | long |", trades)
+        self.assertIn("qty=55", trades)
+        self.assertIn("цена=0.109", trades)
+        self.assertIn("pnl=0.06940175", trades)
         self.assertEqual(self._creates(), [])
         self.assertFalse(any(path == "/v5/order/create" for _m, path, _b in self.signed_calls))
 
@@ -769,12 +794,32 @@ class TestCloseOnlyDesk(unittest.TestCase):
                         ]
                     },
                 }
+            if path == "/v5/position/closed-pnl":
+                return {
+                    "retCode": 0,
+                    "result": {
+                        "list": [
+                            {
+                                "symbol": "ZESTUSDT",
+                                "orderId": "user-close",
+                                "avgExitPrice": "0.110",
+                                "closedPnl": "0.12",
+                                "qty": "55",
+                            }
+                        ]
+                    },
+                }
             return self._signed(method, path, params)
 
         self.desk.rest.signed = manual  # type: ignore[method-assign]
         self.desk.executor.rest.signed = manual  # type: ignore[method-assign]
         self.desk.supervise_once(now=1_797_937_470)
         self.assertEqual(self._stop_fills(), [])
+        trades = (self.cfg.runtime_dir / "trades.log").read_text(encoding="utf-8")
+        self.assertIn("| ручное закрытие | ZESTUSDT | long |", trades)
+        self.assertIn("цена=0.11", trades)
+        self.assertIn("pnl=0.12", trades)
+        self.assertNotIn("| стоп сработал |", trades)
         self.assertEqual(self._creates(), [])
 
     def test_unknown_close_does_not_log_stop(self):

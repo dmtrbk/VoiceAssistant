@@ -290,9 +290,23 @@ class TestLongPolicy(unittest.TestCase):
         state = ManageState(first_seen=0, best_mark=104.0)
         wide = trail_stop_price("long", 104.0, params)
         self.assertAlmostEqual(wide, 104.0 * (1.0 - MIN_TRAIL_PCT / 100.0))
+        hold = decide_long(
+            entry=100.0,
+            mark=104.0 * (1.0 - 1.82 / 100.0),
+            pnl=2.3,
+            liq=40,
+            stop_loss=101.0,
+            state=ManageState(first_seen=0, best_mark=104.0),
+            params=params,
+            now=1,
+            size=1,
+            add_trigger_usd=1.0,
+        )
+        self.assertEqual(MIN_TRAIL_PCT, 2.2)
+        self.assertNotEqual(hold.reason, "trail")
         decision = decide_long(
             entry=100.0,
-            mark=102.3,
+            mark=101.6,
             pnl=2.3,
             liq=40,
             stop_loss=101.0,
@@ -332,7 +346,7 @@ class TestLongDesk(unittest.TestCase):
             kill_daily_loss_usd=1000.0,
             loss_stop_pct=2.0,
             profit_arm_pct=1.0,
-            trail_pct=1.5,
+            trail_pct=2.2,
             liq_buffer_pct=8.0,
             runtime_dir=Path(self.tmp.name),
         )
