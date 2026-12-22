@@ -499,6 +499,23 @@ class TestCloseOnlyDesk(unittest.TestCase):
         self.assertNotIn("/v5/position/trading-stop", paths)
         self.assertNotIn("/v5/position/switch-isolated", paths)
         self.assertNotIn("/v5/position/set-leverage", paths)
+        trades = (self.cfg.runtime_dir / "trades.log").read_text(encoding="utf-8")
+        self.assertIn("| вход | HOMEUSDT | long |", trades)
+        self.assertIn("qty=9", trades)
+        self.assertIn("цена=100", trades)
+
+    def test_paper_stop_is_written_without_order(self):
+        self.desk.cfg.paper = True
+        self.positions = [
+            _row("HOMEUSDT", side="Sell", size="20", entry="1", mark="0.96", pnl="0.8", liq="3", sl="0")
+        ]
+        self.desk.supervise_once(now=100)
+        paths = [path for _m, path, _b in self.signed_calls]
+        self.assertNotIn("/v5/order/create", paths)
+        self.assertNotIn("/v5/position/trading-stop", paths)
+        trades = (self.cfg.runtime_dir / "trades.log").read_text(encoding="utf-8")
+        self.assertIn("| вход | HOMEUSDT | short |", trades)
+        self.assertIn("| стоп | HOMEUSDT | short |", trades)
 
     def test_profit_does_not_close_partial(self):
         self.positions = [
