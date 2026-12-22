@@ -1,0 +1,54 @@
+"""Команда флага «не закрывать» и сохранение состояния."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from jarvis_markets.crypto.linear.hold_flags import (
+    no_close_enabled,
+    parse_hold_command,
+    set_no_close,
+)
+from skills.linear_hold import LinearHoldSkill
+from skills.base import RequestContext
+
+
+class TestHoldFlagCommand(unittest.TestCase):
+    def test_parse_on_and_off(self):
+        self.assertEqual(parse_hold_command("не закрывать LONGXIA"), ("LONGXIAUSDT", True))
+        self.assertEqual(parse_hold_command("не закрывай лонгсию"), ("LONGXIAUSDT", True))
+        self.assertEqual(parse_hold_command("можно закрывать LONGXIAUSDT"), ("LONGXIAUSDT", False))
+        self.assertEqual(parse_hold_command("сними флаг не закрывать LONGXIA"), ("LONGXIAUSDT", False))
+        self.assertIsNone(parse_hold_command("какой стоп у LONGXIA"))
+
+    def test_flag_survives_reload_and_skill_replies(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spoken: list[str] = []
+            skill = LinearHoldSkill()
+            ctx = RequestContext(
+                raw_text="не закрывать LONGXIA",
+                speak=spoken.append,
+                channel="telegram",
+            )
+            self.assertTrue(skill.can_handle(ctx))
+            with patch(
+                "jarvis_markets.crypto.linear.hold_flags.ensure_runtime_dir",
+                return_value=root,
+            ):
+                skill.execute(ctx)
+            self.assertTrue(no_close_enabled("LONGXIAUSDT", root))
+            self.assertTrue(spoken)
+            self.assertIn("включён", spoken[0])
+            self.assertIn("LONGXIAUSDT", spoken[0])
+            saved = (root / "hold_flags.json").read_text(encoding="utf-8")
+            self.assertIn("no_close", saved)
+            set_no_close("LONGXIAUSDT", False, source="test", runtime_dir=root, notify=False)
+            self.assertFalse(no_close_enabled("LONGXIAUSDT", root))
+
+
+if __name__ == "__main__":
+    unittest.main()

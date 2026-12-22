@@ -1258,6 +1258,36 @@ class TestCloseOnlyDesk(unittest.TestCase):
         self.assertEqual(self._stop_fills(), [])
         self.assertEqual(self._creates(), [])
 
+    def test_no_close_flag_blocks_liq_close_and_clears_stop(self):
+        from jarvis_markets.crypto.linear.hold_flags import set_no_close
+
+        set_no_close("HOMEUSDT", True, source="test", runtime_dir=self.cfg.runtime_dir, notify=False)
+        self.positions = [
+            _row("HOMEUSDT", side="Sell", size="20", entry="1", mark="1.02", pnl="-0.4", liq="1.05", sl="1.08")
+        ]
+        self.desk.supervise_once(now=100)
+        self.assertEqual(self._creates(), [])
+        stops = [body for _m, path, body in self.signed_calls if path == "/v5/position/trading-stop"]
+        self.assertTrue(stops)
+        self.assertEqual(stops[-1].get("stopLoss"), "0")
+        self.assertEqual(stops[-1].get("symbol"), "HOMEUSDT")
+        trades = (self.cfg.runtime_dir / "trades.log").read_text(encoding="utf-8")
+        self.assertIn("| флаг | HOMEUSDT |", trades)
+        self.assertIn("не закрывать включён", trades)
+
+    def test_no_close_flag_off_allows_close(self):
+        from jarvis_markets.crypto.linear.hold_flags import set_no_close
+
+        set_no_close("HOMEUSDT", True, source="test", runtime_dir=self.cfg.runtime_dir, notify=False)
+        set_no_close("HOMEUSDT", False, source="test", runtime_dir=self.cfg.runtime_dir, notify=False)
+        self.positions = [
+            _row("HOMEUSDT", side="Sell", size="20", entry="1", mark="1.02", pnl="-0.4", liq="1.05", sl="0")
+        ]
+        self.desk.supervise_once(now=100)
+        closes = [body for body in self._creates() if body.get("reduceOnly")]
+        self.assertEqual(len(closes), 1)
+        self.assertEqual(closes[0]["side"], "Buy")
+
     def test_desk_disabled_does_not_start(self):
         with patch(
             "jarvis_markets.crypto.linear.settings_store.current",

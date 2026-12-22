@@ -25,6 +25,7 @@ from .image_gen import ImageGenSkill
 from .wikipedia import WikipediaSkill
 from .site_apps import SiteAppsSkill
 from .browser_media import BrowserMediaSkill
+from .linear_hold import LinearHoldSkill
 
 system_skill = SystemSkill()
 security_skill = SecuritySkill()
@@ -51,12 +52,14 @@ image_gen_skill = ImageGenSkill()
 wikipedia_skill = WikipediaSkill()
 site_apps_skill = SiteAppsSkill()
 browser_media_skill = BrowserMediaSkill()
+linear_hold_skill = LinearHoldSkill()
 
 # Приоритет: узкие навыки, затем NLU (прощание / монетка), затем Groq.
 # Мелкий разговор (привет, как дела) не в NLU — его забирает Groq.
 # Акции и крипта сюда не входят: их вставляет plugin_host, и только если торговля включена.
 _CORE_SKILLS = [
     restart_skill,
+    linear_hold_skill,
     assistant_settings_skill,
     pentagon_skill,
     security_skill,
