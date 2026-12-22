@@ -375,7 +375,6 @@ class TestLongDesk(unittest.TestCase):
         self.desk = LinearDesk(self.cfg)
         self.desk.rest.api_key = "k"
         self.desk.rest.api_secret = "s"
-        self.desk._closes_15m = lambda _symbol: None  # type: ignore[method-assign]
 
     def _public(self, path, params=None):
         return {

@@ -370,7 +370,6 @@ class TestCloseOnlyDesk(unittest.TestCase):
             kill_daily_loss_usd=1000.0,
             loss_stop_pct=2.0,
             profit_arm_pct=1.0,
-            profit_partial_frac=1.0 / 3.0,
             trail_pct=2.2,
             liq_buffer_pct=8.0,
             runtime_dir=Path(self.tmp.name),
@@ -400,7 +399,6 @@ class TestCloseOnlyDesk(unittest.TestCase):
         self.desk = LinearDesk(self.cfg)
         self.desk.rest.api_key = "k"
         self.desk.rest.api_secret = "s"
-        self.desk._closes_15m = lambda _symbol: None  # type: ignore[method-assign]
 
     def _public(self, path, params=None):
         return {
@@ -782,9 +780,9 @@ class TestCloseOnlyDesk(unittest.TestCase):
 
     def test_no_entry_order_from_signal_path(self):
         self.positions = []
-        self.desk._emit_signal("HOMEUSDT")
-        with self.assertRaises(RuntimeError):
-            self.desk.executor.place_entry_postonly(None, bar_ts=1, bbo_bid=1, bbo_ask=2)  # type: ignore[arg-type]
+        self.desk.supervise_once(now=100)
+        self.assertFalse(hasattr(self.desk, "_emit_signal"))
+        self.assertFalse(hasattr(self.desk.executor, "place_entry_postonly"))
         self.assertEqual(self._creates(), [])
 
     def test_kill_uses_unified_plus_funding(self):

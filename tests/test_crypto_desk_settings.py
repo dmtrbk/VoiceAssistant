@@ -180,9 +180,11 @@ class TestLinearSettings(unittest.TestCase):
         self.assertIn("контур выкл", linear_store.status_line())
 
     def test_to_linear_config(self):
-        linear_store.update(symbols="ZECUSDT", shadow_on=False, kill_daily_loss_usd=10)
+        linear_store.update(symbols="HOMEUSDT", shadow_on=False, kill_daily_loss_usd=10)
         cfg = linear_store.to_linear_config()
-        self.assertEqual(cfg.symbols, ("ZECUSDT",))
+        self.assertEqual(cfg.symbols, ("HOMEUSDT",))
+        self.assertEqual(linear_store.DEFAULTS.symbols, "")
+        self.assertFalse(hasattr(linear_store.DEFAULTS, "profit_partial_frac"))
         self.assertFalse(cfg.shadow_enabled)
         self.assertEqual(cfg.kill_daily_loss_usd, 10.0)
 
