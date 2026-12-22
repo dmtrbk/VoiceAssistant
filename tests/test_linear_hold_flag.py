@@ -49,7 +49,7 @@ class TestHoldFlagCommand(unittest.TestCase):
             set_no_close("LONGXIAUSDT", False, source="test", runtime_dir=root, notify=False)
             self.assertFalse(no_close_enabled("LONGXIAUSDT", root))
 
-    def test_breakeven_clear_writes_journal(self):
+    def test_trail_clear_writes_journal(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             set_no_close("LONGXIAUSDT", True, source="test", runtime_dir=root, notify=False)
@@ -59,12 +59,12 @@ class TestHoldFlagCommand(unittest.TestCase):
                 source="стол",
                 runtime_dir=root,
                 notify=False,
-                why="безубыток",
+                why="трейл 2.2%",
             )
             self.assertFalse(no_close_enabled("LONGXIAUSDT", root))
-            self.assertIn("снят на безубытке", text)
+            self.assertIn("снят на трейле 2.2%", text)
             trades = (root / "trades.log").read_text(encoding="utf-8")
-            self.assertIn("не закрывать снят, безубыток", trades)
+            self.assertIn("не закрывать снят, трейл 2.2%", trades)
             self.assertIn("источник=стол", trades)
 
 
