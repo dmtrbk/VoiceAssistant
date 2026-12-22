@@ -37,6 +37,29 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      # Тесты торговли импортируют jarvis_markets. Репозиторий приватный:
+      # GITHUB_TOKEN этого workflow его не читает, нужен секрет с правом contents:read.
+      - name: Check jarvis-markets token
+        env:
+          JARVIS_MARKETS_TOKEN: ${{ secrets.JARVIS_MARKETS_TOKEN }}
+        run: |
+          if [ -z "${JARVIS_MARKETS_TOKEN}" ]; then
+            echo "Нет секрета JARVIS_MARKETS_TOKEN: приватный dmtrbk/jarvis-markets для Actions недоступен."
+            exit 1
+          fi
+
+      - name: Checkout jarvis-markets
+        uses: actions/checkout@v7
+        with:
+          repository: dmtrbk/jarvis-markets
+          ref: master
+          path: jarvis-markets
+          token: ${{ secrets.JARVIS_MARKETS_TOKEN }}
+          persist-credentials: false
+
+      - name: Install jarvis-markets
+        run: pip install -e ./jarvis-markets
+
       # -t . обязателен: иначе tests/__init__.py не импортируется и запрет сети не встанет.
       - name: Run unit tests
         env:
