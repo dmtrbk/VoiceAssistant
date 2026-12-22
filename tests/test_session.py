@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import patch
 
@@ -326,6 +327,33 @@ class TestTelegramHushesSpeech(unittest.TestCase):
         with patch("player_control.emergency_silence"):
             execute("стоп", lambda _t: None, channel="cli")
         self.assertEqual(self.kinds, ["stop"])
+
+
+class TestAssistantImport(unittest.TestCase):
+    def test_import_does_not_open_sounddevice(self):
+        """Импорт assistant не должен поднимать PortAudio: на CI нет звукового сервера."""
+        import subprocess
+        import sys
+
+        script = (
+            "import builtins\n"
+            "real = builtins.__import__\n"
+            "def guarded(name, *args, **kwargs):\n"
+            "    if name == 'sounddevice' or name.startswith('sounddevice.'):\n"
+            "        raise ImportError('PulseAudio_Initialize: Can\\'t connect to server')\n"
+            "    return real(name, *args, **kwargs)\n"
+            "builtins.__import__ = guarded\n"
+            "import assistant\n"
+            "assert 'sounddevice' not in __import__('sys').modules\n"
+        )
+        completed = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
 
 
 class TestAssistantSession(unittest.TestCase):

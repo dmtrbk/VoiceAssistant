@@ -31,7 +31,6 @@ os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
 os.environ["NUMEXPR_NUM_THREADS"] = "1"
 
 import numpy as np
-import sounddevice as sd
 from vosk import KaldiRecognizer, Model
 
 logging.basicConfig(
@@ -888,6 +887,9 @@ def main():
     input_device = _read_audio_input_device()
     if input_device is not None:
         logging.info(f"[Аудио] Используется устройство ввода: {input_device}")
+
+    # sounddevice при import поднимает PortAudio, поэтому не грузим его вместе с модулем.
+    import sounddevice as sd
 
     with sd.RawInputStream(
         samplerate=SAMPLERATE,
