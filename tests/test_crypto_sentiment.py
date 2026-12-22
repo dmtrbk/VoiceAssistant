@@ -1,5 +1,5 @@
 # tests/test_crypto_sentiment.py
-# Fear & Greed для советника: кэш, формат, без сети в тестах.
+# Fear & Greed: кэш, формат, без сети в тестах.
 
 import json
 import os
@@ -55,21 +55,6 @@ class TestFearGreed(unittest.TestCase):
         with patch.object(sentiment, "fetch_fear_greed", return_value=None):
             snap = sentiment.fear_greed_snapshot(cache_path=self.path, force=True)
         self.assertEqual(snap, {"value": 40, "label": "Fear"})
-
-    def test_alloc_facts_includes_fng(self):
-        from jarvis_markets.crypto.skill import CryptoSkill
-
-        skill = CryptoSkill()
-        with (
-            patch.object(skill, "_api_key", ""),
-            patch(
-                "jarvis_markets.crypto.sentiment.fear_greed_line",
-                return_value="Fear & Greed: 30 (Fear)",
-            ),
-            patch("jarvis_markets.crypto.journal.cooldown_tickers", return_value=set()),
-        ):
-            text = skill._alloc_facts([])
-        self.assertIn("Fear & Greed: 30 (Fear)", text)
 
 
 if __name__ == "__main__":

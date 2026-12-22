@@ -17,7 +17,6 @@ from jarvis_markets.crypto import (
     _extract_quote,
     _format_usd,
     is_crypto_command,
-    parse_ai_alloc,
 )
 from jarvis_markets.stocks import StocksSkill
 from skills.wikipedia import is_wiki_command
@@ -102,7 +101,6 @@ class TestCryptoSkill(unittest.TestCase):
         self.assertTrue(is_crypto_command("купи биткоин"))
         self.assertTrue(is_crypto_command("продай эфир"))
         self.assertTrue(is_crypto_command("поторгуй криптой"))
-        self.assertTrue(is_crypto_command("посоветуй по крипте"))
         self.assertTrue(is_crypto_command("сколько стоит тонкоин"))
         self.assertTrue(is_crypto_command("курс грама"))
         self.assertFalse(is_crypto_command("купи сто грамм сыра"))
@@ -117,6 +115,7 @@ class TestCryptoSkill(unittest.TestCase):
         self.assertFalse(is_crypto_command("купи сбер"))
         self.assertFalse(is_crypto_command("как там портфель"))
         self.assertFalse(is_crypto_command("поторгуй"))
+        self.assertFalse(is_crypto_command("посоветуй по крипте"))
         self.assertFalse(is_crypto_command("зачем тебе крипта"))
         self.assertFalse(is_crypto_command("зачем тебе биткоин"))
         self.assertFalse(self.skill.can_handle(RequestContext(raw_text="какая погода")))
@@ -150,15 +149,6 @@ class TestCryptoSkill(unittest.TestCase):
         self.assertEqual(_extract_quote("купи биткоин на 20 долларов"), 20.0)
         self.assertIsNone(_extract_quote("купи все биткоин"))
 
-    def test_parse_ai_alloc(self):
-        alloc, why = parse_ai_alloc(
-            'конечно {"alloc": {"BTC": 40, "ETH": 30, "USDT": 30, "FAKE": 10}, "why": "Держу крупные."}',
-            {"BTC", "ETH", "SOL"},
-        )
-        self.assertEqual(set(alloc), {"BTC", "ETH"})
-        self.assertAlmostEqual(sum(alloc.values()), 100.0)
-        self.assertIn("крупн", why.lower())
-
     def test_execute_quote(self):
         spoken: list[str] = []
         with self._patch_ticker():
@@ -171,44 +161,34 @@ class TestCryptoSkill(unittest.TestCase):
         spoken: list[str] = []
         with (
             patch("jarvis_markets.crypto.common._voice_trade_enabled", return_value=False),
-            patch.object(self.skill, "_place_order") as place,
+            patch("jarvis_markets.crypto.linear.bybit_rest.BybitRest.signed") as signed,
             self._patch_ticker(),
         ):
-            self.skill.execute(RequestContext(raw_text="купи биткоин", speak=spoken.append))
-            place.assert_not_called()
+            self.skill.execute(RequestContext(raw_text="закрой биткоин", speak=spoken.append))
+            signed.assert_not_called()
         self.assertEqual(spoken, ["Сделки крипты выключены."])
 
-    def test_voice_trade_buy_min(self):
+    def test_voice_open_commands_do_not_place(self):
         spoken: list[str] = []
         with (
             patch.dict(os.environ, {"BYBIT_API_KEY": "k", "BYBIT_API_SECRET": "s"}, clear=False),
             patch("jarvis_markets.crypto.common._voice_trade_enabled", return_value=True),
-            patch.object(self.skill, "_cash_and_held", return_value=(100.0, {})),
-            patch.object(self.skill, "_place_order", return_value="Купил Биткоин на 5 долларов.") as place,
+            patch("jarvis_markets.crypto.linear.bybit_rest.BybitRest.signed") as signed,
             self._patch_ticker(),
         ):
-            self.skill.execute(RequestContext(raw_text="купи биткоин", speak=spoken.append))
-        place.assert_called_once()
-        kwargs = place.call_args.kwargs
-        self.assertEqual(place.call_args.args[0], "BTC")
-        self.assertEqual(place.call_args.args[1], "Buy")
-        self.assertGreaterEqual(kwargs.get("quote_usdt"), 5)
-        self.assertEqual(spoken, ["Купил Биткоин на 5 долларов."])
-
-    def test_voice_trade_buy_all_leaves_fee_buffer(self):
-        spoken: list[str] = []
-        with (
-            patch.dict(os.environ, {"BYBIT_API_KEY": "k", "BYBIT_API_SECRET": "s"}, clear=False),
-            patch("jarvis_markets.crypto.common._voice_trade_enabled", return_value=True),
-            patch.object(self.skill, "_cash_and_held", return_value=(1000.0, {})),
-            patch.object(self.skill, "_place_order", return_value="Купил Биткоин на 998 долларов.") as place,
-            self._patch_ticker(),
-        ):
-            self.skill.execute(RequestContext(raw_text="купи весь биткоин", speak=spoken.append))
-        place.assert_called_once()
-        quote = place.call_args.kwargs["quote_usdt"]
-        self.assertAlmostEqual(quote, 1000.0 * 0.998)
-        self.assertLess(quote, 1000.0)
+            for phrase in (
+                "купи биткоин",
+                "продай эфир",
+                "открой лонг home на 20 долларов",
+                "открой шорт home на 20 долларов",
+            ):
+                spoken.clear()
+                self.skill.execute(RequestContext(raw_text=phrase, speak=spoken.append))
+                self.assertEqual(
+                    spoken,
+                    ["Открытие фьючерсов голосом выключено. Могу закрыть уже открытую позицию."],
+                )
+            signed.assert_not_called()
 
     def test_desk_period_is_six_hours(self):
         from jarvis_markets.crypto import common as crypto_common
@@ -240,43 +220,16 @@ class TestCryptoSkill(unittest.TestCase):
                 self.skill._public_get("/v5/x", {}, "bad-json")
         self.assertIn("json", str(ctx.exception).lower())
 
-    def test_voice_trade_sell_min_not_dust(self):
-        spoken: list[str] = []
-        pos = {"qty": 0.00026352, "price": 76000.0, "value": 20.0}
-        filters = {"min_qty": 1e-6, "min_amt": 5.0, "step": 1e-6}
-        with (
-            patch.dict(os.environ, {"BYBIT_API_KEY": "k", "BYBIT_API_SECRET": "s"}, clear=False),
-            patch("jarvis_markets.crypto.common._voice_trade_enabled", return_value=True),
-            patch.object(self.skill, "_cash_and_held", return_value=(9973.0, {"BTC": pos})),
-            patch.object(self.skill, "_filters", return_value=filters),
-            patch.object(self.skill, "_place_order", return_value="Продал Биткоин на 5 долларов.") as place,
-            self._patch_ticker(),
+    def test_window_close_is_not_crypto(self):
+        for phrase in (
+            "закрой браузер",
+            "закрой окно",
+            "закрой все окна",
+            "закрой фильм",
+            "закрой телеграм",
         ):
-            self.skill.execute(RequestContext(raw_text="продай биткоин", speak=spoken.append))
-        place.assert_called_once()
-        self.assertEqual(place.call_args.args[0], "BTC")
-        self.assertEqual(place.call_args.args[1], "Sell")
-        qty = place.call_args.kwargs["base_qty"]
-        self.assertGreaterEqual(qty * 76000, 5)
-        self.assertLess(qty, 0.00026352)
-        self.assertEqual(spoken, ["Продал Биткоин на 5 долларов."])
-
-    def test_voice_trade_sell_all(self):
-        spoken: list[str] = []
-        pos = {"qty": 0.00026352, "price": 76000.0, "value": 20.0}
-        filters = {"min_qty": 1e-6, "min_amt": 5.0, "step": 1e-6}
-        with (
-            patch.dict(os.environ, {"BYBIT_API_KEY": "k", "BYBIT_API_SECRET": "s"}, clear=False),
-            patch("jarvis_markets.crypto.common._voice_trade_enabled", return_value=True),
-            patch.object(self.skill, "_cash_and_held", return_value=(9973.0, {"BTC": pos})),
-            patch.object(self.skill, "_filters", return_value=filters),
-            patch.object(self.skill, "_place_order", return_value="Продал Биткоин на 20 долларов.") as place,
-            self._patch_ticker(),
-        ):
-            self.skill.execute(RequestContext(raw_text="продай весь биткоин", speak=spoken.append))
-        place.assert_called_once()
-        self.assertAlmostEqual(place.call_args.kwargs["base_qty"], 0.00026352)
-        self.assertEqual(spoken, ["Продал Биткоин на 20 долларов."])
+            self.assertFalse(is_crypto_command(phrase), phrase)
+            self.assertFalse(self.skill.can_handle(RequestContext(raw_text=phrase)), phrase)
 
     def test_execute_watchlist(self):
         spoken: list[str] = []
@@ -325,16 +278,6 @@ class TestCryptoSkill(unittest.TestCase):
             self.skill.execute(RequestContext(raw_text="курс биткоина", speak=spoken.append))
         self.assertEqual(spoken, ["Крипта молчит."])
 
-    def test_advisor_does_not_place_orders(self):
-        spoken: list[str] = []
-        with (
-            patch("crypto_advisor.run", return_value="Держи биткоин и эфир.") as advise,
-            patch.object(self.skill, "_place_order") as place,
-        ):
-            self.skill.execute(RequestContext(raw_text="посоветуй по крипте", speak=spoken.append))
-        advise.assert_called_once()
-        place.assert_not_called()
-
     def test_init_does_not_start_desk(self):
         self.assertFalse(getattr(self.skill, "_desk_thread", None) and self.skill._desk_thread.is_alive())
 
@@ -351,40 +294,18 @@ class TestCryptoSkill(unittest.TestCase):
         self.assertEqual(skill_settings.VOICE_TRADE_KEY, "stocks_voice_trade")
         self.assertNotEqual(CRYPTO_VOICE_TRADE_KEY, skill_settings.VOICE_TRADE_KEY)
         self.assertNotEqual(CRYPTO_AUTO_TRADE_KEY, skill_settings.AUTO_TRADE_KEY)
-        class_src = __import__("inspect").getsource(CryptoSkill._place_order)
-        self.assertIn("/v5/order/create", class_src)
-        self.assertIn("baseCoin", class_src)
-        self.assertNotIn("invest-public-api", class_src)
+        import inspect
+        from pathlib import Path
 
-    def test_place_order_sell_uses_base_coin(self):
-        with (
-            patch.object(self.skill, "_filters", return_value={"min_qty": 1e-6, "min_amt": 5.0, "step": 1e-6}),
-            patch.object(self.skill, "_ticker", return_value={"price": 76000.0, "chg": 0.0, "turnover": 1.0}),
-            patch.object(self.skill, "_journal_trade"),
-            patch.object(
-                self.skill,
-                "_signed",
-                return_value={"retCode": 0, "result": {"orderId": "1"}},
-            ) as signed,
-            patch.object(
-                self.skill,
-                "_order_state",
-                return_value={
-                    "orderStatus": "Filled",
-                    "cumExecQty": "0.000263",
-                    "cumExecValue": "19.988",
-                    "cumExecFee": "0.036",
-                    "feeCurrency": "USDT",
-                },
-            ),
-        ):
-            phrase = self.skill._place_order("BTC", "Sell", base_qty=0.00026352, price=76000.0)
-        body = signed.call_args.args[2]
-        self.assertEqual(body["marketUnit"], "baseCoin")
-        self.assertEqual(body["side"], "Sell")
-        self.assertEqual(body["isLeverage"], 0)
-        self.assertEqual(body["qty"], "0.000263")
-        self.assertIn("Продал", phrase)
+        trades_src = Path(__import__("jarvis_markets.crypto.trades", fromlist=["trades"]).__file__).read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn('"category": "spot"', trades_src)
+        self.assertFalse(hasattr(CryptoSkill, "_place_order"))
+        close_src = inspect.getsource(CryptoSkill._send_close_orders)
+        self.assertIn("/v5/order/create", close_src)
+        self.assertIn("reduceOnly", close_src)
+        self.assertIn('"linear"', close_src)
 
 
 if __name__ == "__main__":

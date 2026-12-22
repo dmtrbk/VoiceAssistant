@@ -154,7 +154,7 @@ VoiceAssistant/
 ├── window_control.py      # Окна GNOME
 ├── plugin_host.py         # Грузит jarvis-markets, если включена «Торговля»
 ├── indicator.py / settings_ui.py / skill_settings.py
-├── signal_advisor.py / crypto_advisor.py / conky_markets.py  # вход в пакет
+├── signal_advisor.py / conky_markets.py  # вход в пакет
 ├── setup.sh / setup_echo_cancel.sh
 ├── commands.txt           # Справочник фраз
 ├── requirements.txt / .env.example

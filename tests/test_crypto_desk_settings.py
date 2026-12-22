@@ -6,7 +6,6 @@ import tempfile
 import unittest
 
 from jarvis_markets.crypto import desk_policy as policy
-from jarvis_markets.crypto import desk_policy_legacy as policy_legacy
 from jarvis_markets.crypto.linear import settings_store as linear_store
 from jarvis_markets.crypto.settings import store as settings_store
 from jarvis_markets.crypto.settings.schema import DEFAULTS, from_payload, merge_settings
@@ -50,7 +49,6 @@ class TestDeskSettings(unittest.TestCase):
         loaded = settings_store.current()
         self.assertEqual(loaded.pocket_pct, 30.0)
         self.assertEqual(policy.btc_dip_quote(1000.0), 300.0)
-        self.assertEqual(policy_legacy.cash_floor_pct(btc_chg_7=1.0, btc_chg_day=0.5), 30.0)
 
     def test_clamp_and_reset(self):
         settings_store.update(probe_usd=500, pocket_bounce_pct=0.01)
@@ -66,16 +64,6 @@ class TestDeskSettings(unittest.TestCase):
         self.assertFalse(policy.btc_dip_should_buy(day_chg=-3.0, qty=0))
         self.assertFalse(settings_store.current().probe_on)
         self.assertFalse(policy.probe_places_buys())
-
-    def test_sleeve_off_blocks_score(self):
-        settings_store.update(sleeve_on=False)
-        self.assertFalse(settings_store.current().sleeve_on)
-        self.assertEqual(policy_legacy.alt_slot_pct(), 0.0)
-        alloc, why = policy_legacy.score_alloc(
-            [{"ticker": "ENA", "bb_z": -2.8, "chg": -5.0, "turnover": 1e7}]
-        )
-        self.assertEqual(alloc, {})
-        self.assertIn("выключен", why.lower())
 
     def test_payload_roundtrip(self):
         raw = {
@@ -172,9 +160,9 @@ class TestLinearSettings(unittest.TestCase):
         data = linear_store.current()
         self.assertTrue(data.paper)
         self.assertTrue(data.desk_enabled)
-        self.assertEqual(data.symbols, "ZECUSDT,HYPEUSDT")
+        self.assertEqual(data.symbols, linear_store.DEFAULTS.symbols)
         self.assertEqual(data.sizing_mode, "fixed")
-        self.assertEqual(data.leg_usd, 40.0)
+        self.assertEqual(data.leg_usd, linear_store.DEFAULTS.leg_usd)
         self.assertEqual(data.start_equity_usd, 120.0)
         self.assertLess(data.kill_equity_floor_usd, data.start_equity_usd)
         tuned = linear_store.update(leg_usd=55, sizing_mode="risk_clamp", paper=False)
