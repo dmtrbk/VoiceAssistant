@@ -7,13 +7,19 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from jarvis_markets.crypto.linear.desk_owned import remember_order, remember_stop
 from jarvis_markets.crypto.linear.close_policy import (
+    ADD_MAX_COUNT,
+    BE_EXTRA_USD,
     MIN_MARK_GAP_PCT,
     MIN_TRAIL_PCT,
+    TYPICAL_TAKER_FEE,
     ExitParams,
     ManageState,
+    add_qty_for_short,
+    be_arm_threshold_usd,
+    breakeven_price,
     decide_exit,
-    partial_close_qty,
     trail_stop_price,
 )
 from jarvis_markets.crypto.linear.config import LinearConfig
@@ -50,33 +56,32 @@ def _row(
 
 
 class TestClosePolicy(unittest.TestCase):
-    def test_loss_beats_profit(self):
+    def test_long_is_not_decided_by_short_module(self):
         params = ExitParams()
         state = ManageState(first_seen=0, best_mark=90, partial_done=False)
-        decision = decide_exit(
-            side="long",
-            entry=100,
-            mark=97,
-            pnl=-3,
-            liq=50,
-            stop_loss=0,
-            state=state,
-            params=params,
-            now=10,
-        )
-        self.assertEqual(decision.action, "close_all")
-        self.assertEqual(decision.reason, "loss_stop")
+        with self.assertRaises(ValueError):
+            decide_exit(
+                side="long",
+                entry=100,
+                mark=97,
+                pnl=-3,
+                liq=50,
+                stop_loss=0,
+                state=state,
+                params=params,
+                now=10,
+            )
 
     def test_liq_buffer_closes(self):
         params = ExitParams(liq_buffer_pct=8)
         state = ManageState(first_seen=0, best_mark=100)
         decision = decide_exit(
-            side="long",
+            side="short",
             entry=100,
             mark=100,
             pnl=0,
-            liq=95,
-            stop_loss=90,
+            liq=105,
+            stop_loss=110,
             state=state,
             params=params,
             now=1,
@@ -85,21 +90,23 @@ class TestClosePolicy(unittest.TestCase):
 
     def test_trail_only_tightens(self):
         params = ExitParams(profit_arm_pct=1.0, trail_pct=0.5, loss_stop_pct=2.0)
-        state = ManageState(first_seen=0, best_mark=110, partial_done=True)
+        state = ManageState(first_seen=0, best_mark=96.0, partial_done=True)
         decision = decide_exit(
-            side="long",
+            side="short",
             entry=100,
-            mark=109.6,
-            pnl=9,
-            liq=40,
-            stop_loss=109.0,
+            mark=96.4,
+            pnl=3.6,
+            liq=200,
+            stop_loss=97.0,
             state=state,
             params=params,
             now=1,
+            size=1,
         )
+        self.assertTrue(state.be_armed)
         self.assertIn(decision.action, {"hold", "tighten_stop"})
         if decision.action == "tighten_stop":
-            self.assertGreaterEqual(decision.stop_price or 0, 109.0)
+            self.assertLessEqual(decision.stop_price or 0, 97.0)
 
     def test_saved_tight_trail_does_not_sit_on_mark(self):
         params = ExitParams(profit_arm_pct=1.0, trail_pct=0.5, loss_stop_pct=2.0)
@@ -115,9 +122,12 @@ class TestClosePolicy(unittest.TestCase):
             state=state,
             params=params,
             now=1,
+            size=1,
         )
+        self.assertTrue(state.be_armed)
         self.assertNotEqual(decision.reason, "trail")
         self.assertNotEqual(decision.action, "close_all")
+        self.assertNotEqual(decision.action, "close_partial")
         if decision.action == "tighten_stop":
             stop = float(decision.stop_price or 0)
             self.assertGreaterEqual(stop, 96.7 * (1.0 + MIN_MARK_GAP_PCT / 100.0) - 1e-9)
@@ -125,7 +135,7 @@ class TestClosePolicy(unittest.TestCase):
         self.assertAlmostEqual(wide, 96.2 * (1.0 + MIN_TRAIL_PCT / 100.0))
         self.assertGreater(wide, 96.7)
 
-    def test_first_trail_touch_closes_only_part(self):
+    def test_trail_touch_closes_whole_not_part(self):
         params = ExitParams(profit_arm_pct=1.0, trail_pct=1.5, loss_stop_pct=2.0)
         state = ManageState(first_seen=0, best_mark=96.0, partial_done=False)
         decision = decide_exit(
@@ -138,32 +148,156 @@ class TestClosePolicy(unittest.TestCase):
             state=state,
             params=params,
             now=1,
-        )
-        self.assertEqual(decision.action, "close_partial")
-        self.assertEqual(decision.reason, "profit_partial")
-
-    def test_trail_after_partial_closes_remainder(self):
-        params = ExitParams(profit_arm_pct=1.0, trail_pct=1.5, loss_stop_pct=2.0)
-        state = ManageState(first_seen=0, best_mark=96.0, partial_done=True)
-        decision = decide_exit(
-            side="short",
-            entry=100,
-            mark=97.6,
-            pnl=2.4,
-            liq=200,
-            stop_loss=98.5,
-            state=state,
-            params=params,
-            now=1,
+            size=1,
         )
         self.assertEqual(decision.action, "close_all")
         self.assertEqual(decision.reason, "trail")
+        self.assertNotEqual(decision.action, "close_partial")
 
-    def test_partial_respects_lot(self):
-        qty = partial_close_qty(10, 1 / 3, round_qty=lambda q: float(int(q)), min_qty=1)
-        self.assertEqual(qty, 3.0)
-        skipped = partial_close_qty(1, 1 / 3, round_qty=lambda q: float(int(q)), min_qty=1)
-        self.assertIsNone(skipped)
+    def test_profit_near_two_pct_does_not_close(self):
+        params = ExitParams(trail_pct=1.5, loss_stop_pct=2.0)
+        state = ManageState(first_seen=0, best_mark=97.8)
+        decision = decide_exit(
+            side="short",
+            entry=100,
+            mark=97.8,
+            pnl=2.2,
+            liq=200,
+            stop_loss=0,
+            state=state,
+            params=params,
+            now=1,
+            size=1,
+        )
+        self.assertTrue(state.be_armed)
+        self.assertNotEqual(decision.action, "close_all")
+        self.assertNotEqual(decision.action, "close_partial")
+
+    def test_breakeven_not_armed_below_fee_plus_dime(self):
+        params = ExitParams(taker_fee=TYPICAL_TAKER_FEE, be_extra_usd=BE_EXTRA_USD)
+        size = 1.0
+        entry = 100.0
+        mark = 99.9
+        threshold = be_arm_threshold_usd(size=size, entry=entry, mark=mark, params=params)
+        fees = size * entry * TYPICAL_TAKER_FEE + size * mark * TYPICAL_TAKER_FEE
+        self.assertAlmostEqual(threshold, fees + 0.10)
+        self.assertGreater(threshold, 0.10)
+        state = ManageState(first_seen=0, best_mark=mark)
+        decision = decide_exit(
+            side="short",
+            entry=entry,
+            mark=mark,
+            pnl=0.10,
+            liq=200,
+            stop_loss=0,
+            state=state,
+            params=params,
+            now=1,
+            size=size,
+        )
+        self.assertFalse(state.be_armed)
+        self.assertNotEqual(decision.reason, "breakeven")
+        if decision.action == "tighten_stop":
+            self.assertGreater(float(decision.stop_price or 0), entry)
+
+    def test_breakeven_arms_and_closes_on_return(self):
+        params = ExitParams(taker_fee=TYPICAL_TAKER_FEE, be_extra_usd=BE_EXTRA_USD)
+        size = 10.0
+        entry = 100.0
+        mark = 99.7
+        threshold = be_arm_threshold_usd(size=size, entry=entry, mark=mark, params=params)
+        pnl = (entry - mark) * size
+        self.assertGreaterEqual(pnl, threshold)
+        state = ManageState(first_seen=0, best_mark=mark)
+        armed = decide_exit(
+            side="short",
+            entry=entry,
+            mark=mark,
+            pnl=pnl,
+            liq=200,
+            stop_loss=0,
+            state=state,
+            params=params,
+            now=1,
+            size=size,
+        )
+        self.assertTrue(state.be_armed)
+        self.assertNotEqual(armed.action, "close_partial")
+        be = breakeven_price("short", entry, params)
+        self.assertLess(be, entry)
+        back = decide_exit(
+            side="short",
+            entry=entry,
+            mark=be,
+            pnl=0.0,
+            liq=200,
+            stop_loss=0,
+            state=state,
+            params=params,
+            now=2,
+            size=size,
+        )
+        self.assertEqual(back.action, "close_all")
+        self.assertEqual(back.reason, "breakeven")
+
+    def test_zero_fee_falls_back_to_typical_taker(self):
+        params = ExitParams(taker_fee=0.0)
+        threshold = be_arm_threshold_usd(size=10, entry=100, mark=100, params=params)
+        self.assertAlmostEqual(threshold, 10 * 100 * TYPICAL_TAKER_FEE * 2 + 0.10)
+
+    def test_short_add_qty_stays_within_cap(self):
+        qty = add_qty_for_short(
+            mark=1.0,
+            min_qty=1,
+            min_notional=5,
+            qty_step=1,
+            round_qty=lambda q: float(int(q)),
+        )
+        self.assertEqual(qty, 5.0)
+        too_big = add_qty_for_short(
+            mark=100.0,
+            min_qty=1,
+            min_notional=5,
+            qty_step=1,
+            round_qty=lambda q: float(int(q)),
+        )
+        self.assertIsNone(too_big)
+
+    def test_three_short_adds_then_stop_on_fourth(self):
+        params = ExitParams()
+        state = ManageState(first_seen=0, best_mark=1.0)
+        hits = []
+        for i in range(4):
+            decision = decide_exit(
+                side="short",
+                entry=1.0,
+                mark=1.06,
+                pnl=-1.2,
+                liq=3.0,
+                stop_loss=0,
+                state=state,
+                params=params,
+                now=float(i),
+                size=20,
+            )
+            hits.append((decision.action, decision.reason))
+            if decision.action == "add":
+                state.add_count += 1
+            decide_exit(
+                side="short",
+                entry=1.0,
+                mark=1.0,
+                pnl=-0.2,
+                liq=3.0,
+                stop_loss=0,
+                state=state,
+                params=params,
+                now=float(i) + 0.5,
+                size=20,
+            )
+        self.assertEqual(hits[:3], [("add", "short_add")] * 3)
+        self.assertEqual(hits[3], ("close_all", "add_stop"))
+        self.assertEqual(state.add_count, ADD_MAX_COUNT)
 
 
 class TestCloseOnlyDesk(unittest.TestCase):
@@ -245,25 +379,41 @@ class TestCloseOnlyDesk(unittest.TestCase):
     def _creates(self):
         return [body for _m, path, body in self.signed_calls if path == "/v5/order/create"]
 
-    def test_sees_manual_home_and_closes_long_reduce_only(self):
+    def test_sees_manual_home_long_and_does_not_close_small_loss(self):
         self.desk.supervise_once(now=100)
         created = self._creates()
-        self.assertEqual(len(created), 1)
-        self.assertEqual(created[0]["symbol"], "HOMEUSDT")
-        self.assertEqual(created[0]["side"], "Sell")
-        self.assertTrue(created[0]["reduceOnly"])
-        self.assertEqual(created[0]["qty"], "9")
-        self.assertEqual(created[0]["category"], "linear")
+        self.assertFalse(any(body.get("reduceOnly") for body in created))
+        self.assertEqual(self.positions[0]["size"], "9")
 
     def test_short_closes_with_buy(self):
         self.positions = [
-            _row("HOMEUSDT", side="Sell", size="6", entry="100", mark="103", pnl="-3", liq="200", sl="0")
+            _row("HOMEUSDT", side="Sell", size="20", entry="1", mark="1.06", pnl="-1.2", liq="3", sl="0")
         ]
-        self.desk.supervise_once(now=100)
+        state_key = ("HOMEUSDT", 0)
+        for i in range(3):
+            self.positions[0]["unrealisedPnl"] = "-1.2"
+            self.positions[0]["markPrice"] = "1.06"
+            self.desk.supervise_once(now=100 + i * 2)
+            self.positions[0]["unrealisedPnl"] = "-0.2"
+            self.positions[0]["markPrice"] = "1.01"
+            self.desk.supervise_once(now=101 + i * 2)
+        self.positions[0]["unrealisedPnl"] = "-1.2"
+        self.positions[0]["markPrice"] = "1.06"
+        self.positions[0]["size"] = "35"
+        self.desk.supervise_once(now=200)
         created = self._creates()
-        self.assertEqual(created[0]["side"], "Buy")
-        self.assertTrue(created[0]["reduceOnly"])
-        self.assertEqual(created[0]["qty"], "6")
+        adds = [body for body in created if not body.get("reduceOnly")]
+        closes = [body for body in created if body.get("reduceOnly")]
+        self.assertEqual(len(adds), 3)
+        for body in adds:
+            self.assertEqual(body["side"], "Sell")
+            self.assertEqual(body["category"], "linear")
+            self.assertLessEqual(float(body["qty"]) * 1.06, 7.0 + 1e-6)
+        self.assertEqual(len(closes), 1)
+        self.assertEqual(closes[0]["side"], "Buy")
+        self.assertTrue(closes[0]["reduceOnly"])
+        self.assertEqual(closes[0]["qty"], "35")
+        self.assertEqual(self.desk._manage[state_key].add_count, 3)
 
     def test_missing_position_sends_nothing(self):
         self.positions = []
@@ -290,17 +440,33 @@ class TestCloseOnlyDesk(unittest.TestCase):
         self.assertNotIn("/v5/position/switch-isolated", paths)
         self.assertNotIn("/v5/position/set-leverage", paths)
 
-    def test_partial_profit_does_not_exceed_size(self):
+    def test_profit_does_not_close_partial(self):
         self.positions = [
             _row("HOMEUSDT", side="Buy", size="9", entry="100", mark="102", pnl="2", liq="40", sl="101.6")
         ]
         self.desk.supervise_once(now=100)
         created = self._creates()
-        self.assertEqual(len(created), 1)
-        self.assertTrue(created[0]["reduceOnly"])
-        self.assertLessEqual(float(created[0]["qty"]), 9)
-        self.assertGreater(float(created[0]["qty"]), 0)
-        self.assertLess(float(created[0]["qty"]), 9)
+        self.assertEqual(created, [])
+        self.assertTrue(self.desk._manage[("HOMEUSDT", 0)].be_armed)
+
+    def test_paper_add_does_not_send_order(self):
+        self.desk.cfg.paper = True
+        self.positions = [
+            _row("HOMEUSDT", side="Sell", size="20", entry="1", mark="1.06", pnl="-1.2", liq="3", sl="0")
+        ]
+        self.desk.supervise_once(now=100)
+        paths = [path for _m, path, _b in self.signed_calls]
+        self.assertNotIn("/v5/order/create", paths)
+        self.assertEqual(self.desk._manage[("HOMEUSDT", 0)].add_count, 1)
+
+    def test_long_loss_does_not_add(self):
+        self.positions = [
+            _row("HOMEUSDT", side="Buy", size="9", entry="100", mark="99", pnl="-1.2", liq="40", sl="0")
+        ]
+        self.desk.supervise_once(now=100)
+        created = self._creates()
+        self.assertTrue(all(body.get("reduceOnly") for body in created))
+        self.assertFalse(any(body.get("side") == "Buy" and not body.get("reduceOnly") for body in created))
 
     def test_no_entry_order_from_signal_path(self):
         self.positions = []
@@ -378,10 +544,87 @@ class TestCloseOnlyDesk(unittest.TestCase):
         self.assertTrue(self.desk._kill)
         self.assertEqual(self.cfg.kill_equity_floor_usd, 100.0)
 
+    def test_paper_clears_only_desk_stop(self):
+        self.desk.cfg.paper = True
+        self.positions = [
+            _row("HOMEUSDT", side="Sell", size="9", entry="100", mark="101", pnl="-1", liq="200", sl="101.5")
+        ]
+        remember_stop(
+            self.cfg.runtime_dir,
+            symbol="HOMEUSDT",
+            position_idx=0,
+            stop_loss="101.5",
+        )
+        self.desk.release_owned_on_paper()
+        stops = [body for _m, path, body in self.signed_calls if path == "/v5/position/trading-stop"]
+        self.assertEqual(len(stops), 1)
+        self.assertEqual(stops[0]["stopLoss"], "0")
+        self.assertEqual(stops[0]["symbol"], "HOMEUSDT")
+
+    def test_paper_leaves_user_stop(self):
+        self.desk.cfg.paper = True
+        self.positions = [
+            _row("HOMEUSDT", side="Sell", size="9", entry="100", mark="101", pnl="-1", liq="200", sl="103")
+        ]
+        remember_stop(
+            self.cfg.runtime_dir,
+            symbol="HOMEUSDT",
+            position_idx=0,
+            stop_loss="101.5",
+        )
+        self.desk.release_owned_on_paper()
+        stops = [body for _m, path, body in self.signed_calls if path == "/v5/position/trading-stop"]
+        self.assertEqual(stops, [])
+
+    def test_paper_cancels_only_desk_reduce_only(self):
+        self.desk.cfg.paper = True
+        self.positions = []
+        remember_order(
+            self.cfg.runtime_dir,
+            symbol="HOMEUSDT",
+            order_id="desk-1",
+            order_link_id="jvdesk-abc",
+        )
+
+        def orders(method, path, params=None):
+            if path == "/v5/order/realtime":
+                self.signed_calls.append((method, path, dict(params or {})))
+                return {
+                    "retCode": 0,
+                    "result": {
+                        "list": [
+                            {
+                                "symbol": "HOMEUSDT",
+                                "orderId": "desk-1",
+                                "orderLinkId": "jvdesk-abc",
+                                "reduceOnly": True,
+                            },
+                            {
+                                "symbol": "HOMEUSDT",
+                                "orderId": "user-1",
+                                "orderLinkId": "",
+                                "reduceOnly": True,
+                            },
+                        ]
+                    },
+                }
+            return self._signed(method, path, params)
+
+        self.desk.rest.signed = orders  # type: ignore[method-assign]
+        self.desk.executor.rest.signed = orders  # type: ignore[method-assign]
+        self.desk.release_owned_on_paper()
+        cancelled = [body.get("orderId") for _m, path, body in self.signed_calls if path == "/v5/order/cancel"]
+        self.assertEqual(cancelled, ["desk-1"])
+
     def test_desk_disabled_does_not_start(self):
-        self.assertFalse(linear_current().desk_enabled)
-        ensure_started()
-        self.assertFalse(is_running())
+        with patch(
+            "jarvis_markets.crypto.linear.settings_store.current",
+            return_value=type("S", (), {"desk_enabled": False, "paper": True})(),
+        ):
+            ensure_started()
+            self.assertFalse(is_running())
+        # Живой файл не трогаем: тест не должен включать контур.
+        self.assertIsInstance(linear_current().desk_enabled, bool)
 
 
 if __name__ == "__main__":
