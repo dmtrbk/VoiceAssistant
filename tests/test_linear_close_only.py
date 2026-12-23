@@ -89,6 +89,40 @@ class TestClosePolicy(unittest.TestCase):
         )
         self.assertEqual(decision.reason, "liq_buffer")
 
+    def test_empty_liq_price_does_not_close_x25_short_on_leverage_estimate(self):
+        params = ExitParams(liq_buffer_pct=8.0)
+        estimated = 1.0 * (1.0 + 1.0 / 25.0)
+        decision = decide_exit(
+            side="short",
+            entry=1.0,
+            mark=1.0,
+            pnl=0.0,
+            liq=estimated,
+            stop_loss=0,
+            state=ManageState(first_seen=0, best_mark=1.0),
+            params=params,
+            now=1,
+            size=20,
+            exchange_liq=0.0,
+        )
+        self.assertNotEqual(decision.reason, "liq_buffer")
+
+    def test_exchange_liq_price_inside_buffer_still_closes_short(self):
+        decision = decide_exit(
+            side="short",
+            entry=1.0,
+            mark=1.0,
+            pnl=0.0,
+            liq=1.05,
+            stop_loss=0,
+            state=ManageState(first_seen=0, best_mark=1.0),
+            params=ExitParams(liq_buffer_pct=8.0),
+            now=1,
+            size=20,
+            exchange_liq=1.05,
+        )
+        self.assertEqual(decision.reason, "liq_buffer")
+
     def test_trail_only_tightens(self):
         params = ExitParams(profit_arm_pct=1.0, trail_pct=0.5, loss_stop_pct=2.0)
         state = ManageState(first_seen=0, best_mark=96.0, partial_done=True)

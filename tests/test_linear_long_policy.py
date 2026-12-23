@@ -117,6 +117,53 @@ class TestLongPolicy(unittest.TestCase):
         self.assertEqual(down.action, "add")
         self.assertEqual(down.reason, "long_add")
 
+    def test_empty_liq_price_does_not_close_x25_on_leverage_estimate(self):
+        params = ExitParams(liq_buffer_pct=8.0)
+        # Оценка 1/25 даёт около 4% до ликвидации, меньше буфера 8%.
+        estimated = 1.0 * (1.0 - 1.0 / 25.0)
+        fresh = decide_long(
+            entry=1.0,
+            mark=1.0,
+            pnl=0.0,
+            liq=estimated,
+            stop_loss=0,
+            state=ManageState(first_seen=0, best_mark=1.0),
+            params=params,
+            now=1,
+            size=20,
+            exchange_liq=0.0,
+        )
+        self.assertNotEqual(fresh.reason, "liq_buffer")
+        against = decide_long(
+            entry=0.7738,
+            mark=0.7737,
+            pnl=-0.0018,
+            liq=0.7738 * (1.0 - 1.0 / 25.0),
+            stop_loss=0,
+            state=ManageState(first_seen=0, best_mark=0.7738),
+            params=params,
+            now=1,
+            size=18,
+            exchange_liq=0.0,
+        )
+        self.assertNotEqual(against.reason, "liq_buffer")
+
+    def test_exchange_liq_price_inside_buffer_still_closes_long(self):
+        decision = decide_long(
+            entry=1.0,
+            mark=1.0,
+            pnl=0.0,
+            liq=0.95,
+            stop_loss=0,
+            state=ManageState(first_seen=0, best_mark=1.0),
+            params=ExitParams(liq_buffer_pct=8.0),
+            now=1,
+            size=20,
+            exchange_liq=0.95,
+        )
+        self.assertEqual(decision.action, "close_all")
+        self.assertEqual(decision.reason, "liq_buffer")
+
     def test_three_long_adds_then_stop_on_fourth(self):
         params = ExitParams(loss_stop_pct=2.0)
         trigger = 0.30
@@ -471,3 +518,23 @@ class TestLongDesk(unittest.TestCase):
         self.assertTrue(created)
         self.assertEqual(created[0]["side"], "Sell")
         self.assertFalse(created[0]["reduceOnly"])
+
+    def test_desk_x25_empty_liq_price_does_not_close_fresh_long(self):
+        self.positions = [
+            _row("HOMEUSDT", side="Buy", size="20", entry="1", mark="1", pnl="0", liq="0", sl="0")
+        ]
+        self.positions[0]["leverage"] = "25"
+        self.desk.supervise_once(now=100)
+        closes = [body for body in self._creates() if body.get("reduceOnly")]
+        self.assertEqual(closes, [])
+
+    def test_desk_exchange_liq_inside_buffer_closes_long(self):
+        self.positions = [
+            _row("HOMEUSDT", side="Buy", size="20", entry="1", mark="1", pnl="0", liq="0.95", sl="0")
+        ]
+        self.positions[0]["leverage"] = "25"
+        self.desk.supervise_once(now=100)
+        closes = [body for body in self._creates() if body.get("reduceOnly")]
+        self.assertEqual(len(closes), 1)
+        self.assertEqual(closes[0]["side"], "Sell")
+        self.assertTrue(closes[0]["reduceOnly"])
