@@ -140,7 +140,7 @@ class TestSecurityAndSettings(unittest.TestCase):
         self.assertTrue(any("Классический" in title for _pid, title in choices))
         self.assertTrue(any("Саркастичный" in title for _pid, title in choices))
         self.assertTrue(any("Брутальный" in title for _pid, title in choices))
-        self.assertTrue(any("Бро" in title for _pid, title in choices))
+        self.assertTrue(any("кореш" in title.lower() for _pid, title in choices))
         self.assertIn(get_persona_preset(), {"jarvis", "sarcastic", "brutal", "buddy", "custom"})
 
     def test_widget_form_persists(self):

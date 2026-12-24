@@ -104,7 +104,11 @@ class TestPersona(unittest.TestCase):
         self.assertIn("русским матом", brutal_prompt)
 
         buddy_prompt = get_preset_prompt(PERSONA_BUDDY)
-        self.assertIn("верный кореш, свой парень и надежный бро", buddy_prompt)
+        self.assertIn("матерящийся кореш с района", buddy_prompt)
+        self.assertIn("Слышь, алкаш", buddy_prompt)
+        self.assertIn("одно–три предложения", buddy_prompt)
+        self.assertEqual(normalize_persona_preset("бешеный кореш"), PERSONA_BUDDY)
+        self.assertEqual(normalize_persona_preset("кореш с гаражей"), PERSONA_BUDDY)
 
     def test_custom_preset_prompt(self):
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False, suffix=".json") as f:
