@@ -33,7 +33,10 @@ class LinearHoldSkill(BaseSkill):
 
 
 def _clear_follow(symbol: str, *, source: str) -> bool:
-    from jarvis_markets.crypto.linear.xrp_follow import follow_enabled, set_follow
+    try:
+        from jarvis_markets.crypto.linear.xrp_follow import follow_enabled, set_follow
+    except ImportError:
+        return False
 
     if not follow_enabled(symbol):
         return False

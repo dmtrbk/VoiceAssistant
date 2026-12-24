@@ -37,13 +37,7 @@ class TestHoldFlagCommand(unittest.TestCase):
                 channel="telegram",
             )
             self.assertTrue(skill.can_handle(ctx))
-            with patch(
-                "jarvis_markets.crypto.linear.hold_flags.ensure_runtime_dir",
-                return_value=root,
-            ), patch(
-                "jarvis_markets.crypto.linear.xrp_follow.ensure_runtime_dir",
-                return_value=root,
-            ):
+            with _flag_runtime(root):
                 skill.execute(ctx)
             self.assertTrue(no_close_enabled("LONGXIAUSDT", root))
             self.assertTrue(spoken)
@@ -91,7 +85,10 @@ class TestHoldFlagCommand(unittest.TestCase):
             self.assertIsNone(flag_binding("LONGXIAUSDT", root))
 
     def test_hold_clears_follow_on_same_coin(self):
-        from jarvis_markets.crypto.linear.xrp_follow import follow_enabled, set_follow
+        try:
+            from jarvis_markets.crypto.linear.xrp_follow import follow_enabled, set_follow
+        except ImportError:
+            self.skipTest("jarvis-markets ещё без модуля сопровождения")
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -111,14 +108,31 @@ class TestHoldFlagCommand(unittest.TestCase):
                 speak=spoken.append,
                 channel="telegram",
             )
-            with patch(
-                "jarvis_markets.crypto.linear.hold_flags.ensure_runtime_dir",
-                return_value=root,
-            ), patch(
-                "jarvis_markets.crypto.linear.xrp_follow.ensure_runtime_dir",
-                return_value=root,
-            ):
+            with _flag_runtime(root):
                 skill.execute(ctx)
             self.assertTrue(no_close_enabled("SOLUSDT", root))
             self.assertFalse(follow_enabled("SOLUSDT", root))
             self.assertIn("Сопровождение снято", spoken[0])
+
+
+def _flag_runtime(root: Path):
+    from contextlib import ExitStack
+
+    stack = ExitStack()
+    stack.enter_context(
+        patch(
+            "jarvis_markets.crypto.linear.hold_flags.ensure_runtime_dir",
+            return_value=root,
+        )
+    )
+    try:
+        import jarvis_markets.crypto.linear.xrp_follow  # noqa: F401
+    except ImportError:
+        return stack
+    stack.enter_context(
+        patch(
+            "jarvis_markets.crypto.linear.xrp_follow.ensure_runtime_dir",
+            return_value=root,
+        )
+    )
+    return stack
