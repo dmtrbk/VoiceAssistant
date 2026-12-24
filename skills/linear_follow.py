@@ -62,7 +62,8 @@ def _enable_for_open_long(symbol: str, *, source: str, notify: bool) -> str:
         return f"{want}: открытого лонга нет, сопровождение включается только на текущую позицию."
     if position_side(str(live.get("side") or "")) != "long":
         return f"{want}: сопровождение только для лонга. На шорт флаг не ставлю."
-    return set_follow(
+    cleared_hold = _clear_hold(want, source=source)
+    text = set_follow(
         want,
         True,
         source=source,
@@ -70,3 +71,21 @@ def _enable_for_open_long(symbol: str, *, source: str, notify: bool) -> str:
         side="long",
         position_idx=int(live.get("positionIdx") or 0),
     )
+    if cleared_hold:
+        return f"{text} Флаг «не закрывать» снят."
+    return text
+
+
+def _clear_hold(symbol: str, *, source: str) -> bool:
+    from jarvis_markets.crypto.linear.hold_flags import no_close_enabled, set_no_close
+
+    if not no_close_enabled(symbol):
+        return False
+    set_no_close(
+        symbol,
+        False,
+        source=source,
+        notify=False,
+        why="включено сопровождение",
+    )
+    return True

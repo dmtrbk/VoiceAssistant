@@ -20,12 +20,28 @@ class LinearHoldSkill(BaseSkill):
                 context.speak("Не понял тикер для флага.")
             return
         symbol, enabled = parsed
+        source = "telegram" if context.channel == "telegram" else "ассистент"
         # В Telegram ответ и так уходит в чат. Отдельное уведомление не дублируем.
-        text = set_no_close(
-            symbol,
-            enabled,
-            source="telegram" if context.channel == "telegram" else "ассистент",
-            notify=context.channel != "telegram",
-        )
+        notify = context.channel != "telegram"
+        if enabled and _clear_follow(symbol, source=source):
+            text = set_no_close(symbol, True, source=source, notify=notify)
+            text = f"{text} Сопровождение снято."
+        else:
+            text = set_no_close(symbol, enabled, source=source, notify=notify)
         if context.speak:
             context.speak(text)
+
+
+def _clear_follow(symbol: str, *, source: str) -> bool:
+    from jarvis_markets.crypto.linear.xrp_follow import follow_enabled, set_follow
+
+    if not follow_enabled(symbol):
+        return False
+    set_follow(
+        symbol,
+        False,
+        source=source,
+        notify=False,
+        why="включён флаг не закрывать",
+    )
+    return True

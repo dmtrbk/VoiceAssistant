@@ -40,6 +40,9 @@ class TestHoldFlagCommand(unittest.TestCase):
             with patch(
                 "jarvis_markets.crypto.linear.hold_flags.ensure_runtime_dir",
                 return_value=root,
+            ), patch(
+                "jarvis_markets.crypto.linear.xrp_follow.ensure_runtime_dir",
+                return_value=root,
             ):
                 skill.execute(ctx)
             self.assertTrue(no_close_enabled("LONGXIAUSDT", root))
@@ -87,6 +90,35 @@ class TestHoldFlagCommand(unittest.TestCase):
             self.assertIn("позиция закрыта", text)
             self.assertIsNone(flag_binding("LONGXIAUSDT", root))
 
+    def test_hold_clears_follow_on_same_coin(self):
+        from jarvis_markets.crypto.linear.xrp_follow import follow_enabled, set_follow
 
-if __name__ == "__main__":
-    unittest.main()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spoken: list[str] = []
+            set_follow(
+                "SOLUSDT",
+                True,
+                source="test",
+                runtime_dir=root,
+                notify=False,
+                side="long",
+                position_idx=0,
+            )
+            skill = LinearHoldSkill()
+            ctx = RequestContext(
+                raw_text="не закрывать SOL",
+                speak=spoken.append,
+                channel="telegram",
+            )
+            with patch(
+                "jarvis_markets.crypto.linear.hold_flags.ensure_runtime_dir",
+                return_value=root,
+            ), patch(
+                "jarvis_markets.crypto.linear.xrp_follow.ensure_runtime_dir",
+                return_value=root,
+            ):
+                skill.execute(ctx)
+            self.assertTrue(no_close_enabled("SOLUSDT", root))
+            self.assertFalse(follow_enabled("SOLUSDT", root))
+            self.assertIn("Сопровождение снято", spoken[0])

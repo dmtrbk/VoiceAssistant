@@ -31,6 +31,9 @@ class TestFollowFlagCommand(unittest.TestCase):
                 "jarvis_markets.crypto.linear.xrp_follow.ensure_runtime_dir",
                 return_value=root,
             ), patch(
+                "jarvis_markets.crypto.linear.hold_flags.ensure_runtime_dir",
+                return_value=root,
+            ), patch(
                 "jarvis_markets.crypto.linear.bybit_rest.BybitRest.signed",
                 return_value={"retCode": 0, "result": {"list": []}},
             ):
@@ -92,19 +95,24 @@ class TestFollowFlagCommand(unittest.TestCase):
                 "jarvis_markets.crypto.linear.xrp_follow.ensure_runtime_dir",
                 return_value=root,
             ), patch(
+                "jarvis_markets.crypto.linear.hold_flags.ensure_runtime_dir",
+                return_value=root,
+            ), patch(
                 "jarvis_markets.crypto.linear.bybit_rest.BybitRest.signed",
                 side_effect=fake_signed,
             ):
                 skill.execute(ctx)
             self.assertEqual(seen, [{"category": "linear", "symbol": "SOLUSDT"}])
             self.assertTrue(follow_enabled("SOLUSDT", root))
-            self.assertEqual(follow_binding("SOLUSDT", root), {"side": "long", "position_idx": 0})
+            self.assertEqual(
+                follow_binding("SOLUSDT", root),
+                {"side": "long", "position_idx": 0, "open_time": 0},
+            )
             self.assertFalse(follow_enabled("XRPUSDT", root))
             saved = json.loads((root / "follow_flags.json").read_text(encoding="utf-8"))
-            self.assertEqual(
-                saved["SOLUSDT"],
-                {"follow": True, "side": "long", "position_idx": 0},
-            )
+            self.assertTrue(saved["SOLUSDT"]["follow"])
+            self.assertEqual(saved["SOLUSDT"]["side"], "long")
+            self.assertEqual(saved["SOLUSDT"]["position_idx"], 0)
             self.assertIn("включено", spoken[0])
             self.assertIn("SOLUSDT", spoken[0])
             off = RequestContext(raw_text="не сопровождать SOL", speak=spoken.append, channel="telegram")
@@ -115,3 +123,63 @@ class TestFollowFlagCommand(unittest.TestCase):
                 skill.execute(off)
             self.assertFalse(follow_enabled("SOLUSDT", root))
             self.assertIsNone(follow_binding("SOLUSDT", root))
+
+    def test_follow_clears_hold_on_same_coin(self):
+        from jarvis_markets.crypto.linear.hold_flags import no_close_enabled, set_no_close
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spoken: list[str] = []
+            set_no_close("SOLUSDT", True, source="test", runtime_dir=root, notify=False)
+            skill = LinearFollowSkill()
+            ctx = RequestContext(raw_text="сопровождать SOL", speak=spoken.append, channel="telegram")
+            live = {
+                "symbol": "SOLUSDT",
+                "side": "Buy",
+                "size": "2",
+                "positionIdx": 0,
+            }
+            with patch(
+                "jarvis_markets.crypto.linear.xrp_follow.ensure_runtime_dir",
+                return_value=root,
+            ), patch(
+                "jarvis_markets.crypto.linear.hold_flags.ensure_runtime_dir",
+                return_value=root,
+            ), patch(
+                "jarvis_markets.crypto.linear.bybit_rest.BybitRest.signed",
+                return_value={"retCode": 0, "result": {"list": [live]}},
+            ):
+                skill.execute(ctx)
+            self.assertTrue(follow_enabled("SOLUSDT", root))
+            self.assertFalse(no_close_enabled("SOLUSDT", root))
+            self.assertIn("Флаг «не закрывать» снят", spoken[0])
+
+    def test_short_refusal_does_not_clear_hold(self):
+        from jarvis_markets.crypto.linear.hold_flags import no_close_enabled, set_no_close
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spoken: list[str] = []
+            set_no_close("SOLUSDT", True, source="test", runtime_dir=root, notify=False)
+            skill = LinearFollowSkill()
+            ctx = RequestContext(raw_text="сопровождать SOL", speak=spoken.append, channel="telegram")
+            live = {
+                "symbol": "SOLUSDT",
+                "side": "Sell",
+                "size": "2",
+                "positionIdx": 0,
+            }
+            with patch(
+                "jarvis_markets.crypto.linear.xrp_follow.ensure_runtime_dir",
+                return_value=root,
+            ), patch(
+                "jarvis_markets.crypto.linear.hold_flags.ensure_runtime_dir",
+                return_value=root,
+            ), patch(
+                "jarvis_markets.crypto.linear.bybit_rest.BybitRest.signed",
+                return_value={"retCode": 0, "result": {"list": [live]}},
+            ):
+                skill.execute(ctx)
+            self.assertFalse(follow_enabled("SOLUSDT", root))
+            self.assertTrue(no_close_enabled("SOLUSDT", root))
+            self.assertIn("только для лонга", spoken[0])
