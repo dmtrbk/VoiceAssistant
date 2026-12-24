@@ -25,6 +25,7 @@ from .image_gen import ImageGenSkill
 from .wikipedia import WikipediaSkill
 from .site_apps import SiteAppsSkill
 from .browser_media import BrowserMediaSkill
+from .linear_flags import LinearFlagsSkill
 from .linear_hold import LinearHoldSkill
 from .linear_follow import LinearFollowSkill
 
@@ -53,6 +54,7 @@ image_gen_skill = ImageGenSkill()
 wikipedia_skill = WikipediaSkill()
 site_apps_skill = SiteAppsSkill()
 browser_media_skill = BrowserMediaSkill()
+linear_flags_skill = LinearFlagsSkill()
 linear_hold_skill = LinearHoldSkill()
 linear_follow_skill = LinearFollowSkill()
 
@@ -61,6 +63,7 @@ linear_follow_skill = LinearFollowSkill()
 # Акции и крипта сюда не входят: их вставляет plugin_host, и только если торговля включена.
 _CORE_SKILLS = [
     restart_skill,
+    linear_flags_skill,
     linear_hold_skill,
     linear_follow_skill,
     assistant_settings_skill,
