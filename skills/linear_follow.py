@@ -1,10 +1,10 @@
-"""Флаг сопровождения XRP: голос, чат и Telegram. По умолчанию выключен."""
+"""Флаг сопровождения монеты: голос, чат и Telegram. По умолчанию выключен."""
 
 from skills.base import BaseSkill, RequestContext
 
 
 class LinearFollowSkill(BaseSkill):
-    """Включает и снимает сопровождение XRP после закрытия лонга трейлом."""
+    """Включает и снимает сопровождение после закрытия лонга трейлом."""
 
     def can_handle(self, context: RequestContext) -> bool:
         from jarvis_markets.crypto.linear.xrp_follow import parse_follow_command
@@ -33,20 +33,24 @@ class LinearFollowSkill(BaseSkill):
 def _enable_for_open_long(symbol: str, *, source: str, notify: bool) -> str:
     from jarvis_markets.crypto.linear.bybit_rest import BybitRest
     from jarvis_markets.crypto.linear.close_policy import position_side
-    from jarvis_markets.crypto.linear.xrp_follow import FOLLOW_SYMBOL, set_follow
+    from jarvis_markets.crypto.linear.hold_flags import normalize_symbol
+    from jarvis_markets.crypto.linear.xrp_follow import set_follow
 
-    if symbol != FOLLOW_SYMBOL:
-        return "Сопровождение после трейла есть только для XRP."
+    want = normalize_symbol(symbol)
+    if not want:
+        return "Не понял монету для сопровождения."
     try:
         data = BybitRest().signed(
             "GET",
             "/v5/position/list",
-            {"category": "linear", "symbol": FOLLOW_SYMBOL},
+            {"category": "linear", "symbol": want},
         )
     except Exception:
-        return "XRPUSDT: позицию не прочитал, сопровождение не включал."
+        return f"{want}: позицию не прочитал, сопровождение не включал."
     live = None
     for row in (data.get("result") or {}).get("list") or []:
+        if str(row.get("symbol") or want).upper() != want:
+            continue
         try:
             size = abs(float(row.get("size") or 0))
         except (TypeError, ValueError):
@@ -55,9 +59,9 @@ def _enable_for_open_long(symbol: str, *, source: str, notify: bool) -> str:
             live = row
             break
     if live is None or position_side(str(live.get("side") or "")) != "long":
-        return "XRPUSDT: открытого лонга нет, сопровождение включается только на текущую позицию."
+        return f"{want}: открытого лонга нет, сопровождение включается только на текущую позицию."
     return set_follow(
-        FOLLOW_SYMBOL,
+        want,
         True,
         source=source,
         notify=notify,
