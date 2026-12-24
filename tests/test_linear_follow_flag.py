@@ -40,6 +40,36 @@ class TestFollowFlagCommand(unittest.TestCase):
             self.assertIn("лонга нет", spoken[0])
             self.assertIn("SOLUSDT", spoken[0])
 
+    def test_short_is_refused_and_flag_file_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spoken: list[str] = []
+            skill = LinearFollowSkill()
+            ctx = RequestContext(raw_text="сопровождать SOL", speak=spoken.append, channel="telegram")
+            live = {
+                "symbol": "SOLUSDT",
+                "side": "Sell",
+                "size": "2",
+                "positionIdx": 0,
+            }
+            flag_path = root / "follow_flags.json"
+            flag_path.write_text('{"XRPUSDT": {"follow": false}}\n', encoding="utf-8")
+            before = flag_path.read_text(encoding="utf-8")
+            with patch(
+                "jarvis_markets.crypto.linear.xrp_follow.ensure_runtime_dir",
+                return_value=root,
+            ), patch(
+                "jarvis_markets.crypto.linear.bybit_rest.BybitRest.signed",
+                return_value={"retCode": 0, "result": {"list": [live]}},
+            ):
+                skill.execute(ctx)
+            self.assertEqual(flag_path.read_text(encoding="utf-8"), before)
+            self.assertFalse(follow_enabled("SOLUSDT", root))
+            self.assertEqual(
+                spoken,
+                ["SOLUSDT: сопровождение только для лонга. На шорт флаг не ставлю."],
+            )
+
     def test_enable_binds_open_long_of_requested_coin(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

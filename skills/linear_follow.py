@@ -58,8 +58,10 @@ def _enable_for_open_long(symbol: str, *, source: str, notify: bool) -> str:
         if size > 0:
             live = row
             break
-    if live is None or position_side(str(live.get("side") or "")) != "long":
+    if live is None:
         return f"{want}: открытого лонга нет, сопровождение включается только на текущую позицию."
+    if position_side(str(live.get("side") or "")) != "long":
+        return f"{want}: сопровождение только для лонга. На шорт флаг не ставлю."
     return set_follow(
         want,
         True,
