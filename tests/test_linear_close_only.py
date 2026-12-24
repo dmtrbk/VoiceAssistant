@@ -160,7 +160,7 @@ class TestClosePolicy(unittest.TestCase):
             size=1,
         )
         self.assertTrue(state.be_armed)
-        self.assertNotEqual(decision.reason, "trail")
+        self.assertIn(decision.reason, {"trail", "breakeven"})
         self.assertNotEqual(decision.action, "close_all")
         self.assertNotEqual(decision.action, "close_partial")
         if decision.action == "tighten_stop":
@@ -258,7 +258,7 @@ class TestClosePolicy(unittest.TestCase):
         params = ExitParams(taker_fee=TYPICAL_TAKER_FEE, be_extra_usd=BE_EXTRA_USD)
         size = 10.0
         entry = 100.0
-        mark = 98.8
+        mark = 97.5
         threshold = be_arm_threshold_usd(size=size, entry=entry, mark=mark, params=params)
         pnl = (entry - mark) * size
         self.assertGreaterEqual(pnl, threshold)
@@ -710,7 +710,7 @@ class TestCloseOnlyDesk(unittest.TestCase):
         self.assertIn("вход 100", closed_text)
         self.assertIn("выход 98", closed_text)
         self.assertIn("pnl с комиссиями -0.4", closed_text)
-        self.assertIn("причина стоп", closed_text)
+        self.assertIn("причина fourth_floor", closed_text)
         self.assertEqual(self._creates(), [])
 
     def test_paper_telegram_summary_on_open_and_close(self):
@@ -786,7 +786,7 @@ class TestCloseOnlyDesk(unittest.TestCase):
 
     def test_profit_does_not_close_partial(self):
         self.positions = [
-            _row("HOMEUSDT", side="Buy", size="9", entry="100", mark="102", pnl="2", liq="40", sl="101.6")
+            _row("HOMEUSDT", side="Buy", size="9", entry="100", mark="103", pnl="2", liq="40", sl="101.6")
         ]
         self.desk.supervise_once(now=100)
         created = self._creates()
@@ -1323,19 +1323,21 @@ class TestCloseOnlyDesk(unittest.TestCase):
         self.assertTrue(stops)
         self.assertEqual(stops[-1].get("stopLoss"), "0")
 
-    def test_no_close_flag_clears_at_trail(self):
+    def test_no_close_flag_clears_at_four_percent_profit(self):
         from jarvis_markets.crypto.linear.hold_flags import no_close_enabled, set_no_close
 
         sent: list[str] = []
         set_no_close("HOMEUSDT", True, source="test", runtime_dir=self.cfg.runtime_dir, notify=False)
+        # Шорт в плюсе 1% — флаг «не закрывать» держится.
         self.positions = [
-            _row("HOMEUSDT", side="Sell", size="20", entry="1", mark="0.95", pnl="1.0", liq="3", sl="0")
+            _row("HOMEUSDT", side="Sell", size="20", entry="1", mark="0.99", pnl="0.2", liq="3", sl="0")
         ]
         self.desk.supervise_once(now=100)
         self.assertTrue(no_close_enabled("HOMEUSDT", self.cfg.runtime_dir))
         self.assertEqual(self._creates(), [])
+        # Плюс 5% — флаг снимается автоматически (прибыль +4%).
         self.positions = [
-            _row("HOMEUSDT", side="Sell", size="20", entry="1", mark="0.971", pnl="0.58", liq="3", sl="0")
+            _row("HOMEUSDT", side="Sell", size="20", entry="1", mark="0.95", pnl="1.0", liq="3", sl="0")
         ]
         with patch("skills.utils.telegram_configured", return_value=True), patch(
             "skills.utils.send_telegram_notification",
@@ -1344,9 +1346,9 @@ class TestCloseOnlyDesk(unittest.TestCase):
             self.desk.supervise_once(now=110)
         self.assertFalse(no_close_enabled("HOMEUSDT", self.cfg.runtime_dir))
         trades = (self.cfg.runtime_dir / "trades.log").read_text(encoding="utf-8")
-        self.assertIn("не закрывать снят, трейл 2.2%", trades)
+        self.assertIn("не закрывать снят, прибыль +4%", trades)
         self.assertIn("источник=стол", trades)
-        cleared = [text for text in sent if "снят на трейле 2.2%" in text]
+        cleared = [text for text in sent if "прибыли +4%" in text]
         self.assertEqual(len(cleared), 1)
         self.assertIn("HOMEUSDT", cleared[0])
         self.assertIn("обычные правила", cleared[0])

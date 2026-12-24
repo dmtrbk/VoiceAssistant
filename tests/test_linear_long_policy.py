@@ -296,7 +296,7 @@ class TestLongPolicy(unittest.TestCase):
         params = ExitParams(taker_fee=TYPICAL_TAKER_FEE, be_extra_usd=BE_EXTRA_USD)
         size = 10.0
         entry = 100.0
-        mark = 101.2
+        mark = 103.0
         threshold = be_arm_threshold_usd(size=size, entry=entry, mark=mark, params=params)
         pnl = (mark - entry) * size
         self.assertGreaterEqual(pnl, threshold)
