@@ -11,7 +11,7 @@ from skill_settings import (
     skill_id_of,
 )
 from skills import ALL_SKILLS, crypto_skill, stocks_skill, wikipedia_skill
-from skills.base import RequestContext
+from skills.base import RequestContext, VOICE_TRADE_BLOCK
 from jarvis_markets.crypto import (
     CryptoSkill,
     _extract_quote,
@@ -166,7 +166,7 @@ class TestCryptoSkill(unittest.TestCase):
         ):
             self.skill.execute(RequestContext(raw_text="закрой биткоин", speak=spoken.append))
             signed.assert_not_called()
-        self.assertEqual(spoken, ["Сделки крипты выключены."])
+        self.assertEqual(spoken, [VOICE_TRADE_BLOCK])
 
     def test_voice_open_commands_do_not_place(self):
         spoken: list[str] = []
@@ -184,10 +184,7 @@ class TestCryptoSkill(unittest.TestCase):
             ):
                 spoken.clear()
                 self.skill.execute(RequestContext(raw_text=phrase, speak=spoken.append))
-                self.assertEqual(
-                    spoken,
-                    ["Открытие фьючерсов голосом выключено. Могу закрыть уже открытую позицию."],
-                )
+                self.assertEqual(spoken, [VOICE_TRADE_BLOCK])
             signed.assert_not_called()
 
     def test_desk_period_is_six_hours(self):

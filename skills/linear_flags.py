@@ -1,10 +1,10 @@
-"""Список и общее снятие флагов стола: голос, чат и Telegram."""
+"""Список и общее снятие флагов стола: чат и Telegram. Голосом не снимаются."""
 
 from __future__ import annotations
 
 import re
 
-from skills.base import BaseSkill, RequestContext
+from skills.base import BaseSkill, RequestContext, VOICE_TRADE_BLOCK, voice_trade_blocked
 
 _CLEAR_MARKERS = (
     "снять все флаги",
@@ -46,6 +46,10 @@ class LinearFlagsSkill(BaseSkill):
         if kind is None:
             if context.speak:
                 context.speak("Не понял команду флагов.")
+            return
+        if voice_trade_blocked(context.channel) and kind == "clear":
+            if context.speak:
+                context.speak(VOICE_TRADE_BLOCK)
             return
         source = "telegram" if context.channel == "telegram" else "ассистент"
         notify = context.channel != "telegram"

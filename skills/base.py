@@ -4,6 +4,15 @@
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Optional
 
+# Торговые действия (сделки, закрытия, стопы, флаги) запрещены голосом:
+# только Telegram или встроенный чат, чтобы случайная речь не меняла стол.
+VOICE_TRADE_BLOCK = "Торговые команды работают только в Telegram или чате."
+
+
+def voice_trade_blocked(channel: str) -> bool:
+    """Голос не меняет стол — действия разрешены только из текстовых каналов."""
+    return str(channel or "") == "voice"
+
 
 @dataclass
 class RequestContext:
@@ -18,7 +27,7 @@ class RequestContext:
     # Отложенные оповещения (таймер, исход игры): не гасить вместе с barge-in команды.
     alert_speak: Optional[Callable[[str], None]] = None
     should_sleep: bool = False
-    channel: str = "voice"  # "voice" | "telegram" | "cli"
+    channel: str = "voice"  # "voice" | "telegram" | "cli" | "chat"
 
 
 class BaseSkill:

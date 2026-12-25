@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from skills.base import RequestContext
+from skills.base import RequestContext, VOICE_TRADE_BLOCK
 from jarvis_markets.stocks import (
     StocksSkill,
     _extract_lots,
@@ -129,10 +129,7 @@ class TestStocks(unittest.TestCase):
         ):
             self.skill.execute(RequestContext(raw_text="купи сбер", speak=spoken.append))
             place.assert_not_called()
-        self.assertEqual(
-            spoken,
-            ["Сделки выключены."],
-        )
+        self.assertEqual(spoken, [VOICE_TRADE_BLOCK])
 
     def test_quote_works_when_voice_trade_off(self):
         spoken: list[str] = []

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from skills.base import RequestContext
+from skills.base import RequestContext, VOICE_TRADE_BLOCK
 from skills.linear_flags import LinearFlagsSkill, parse_flags_command
 
 
@@ -100,6 +100,20 @@ class TestLinearFlagsCommand(unittest.TestCase):
         skills = list(ALL_SKILLS)
         self.assertLess(skills.index(linear_flags_skill), skills.index(linear_hold_skill))
         self.assertLess(skills.index(linear_flags_skill), skills.index(linear_follow_skill))
+
+    def test_voice_clear_blocked(self):
+        from jarvis_markets.crypto.linear.hold_flags import no_close_enabled, set_no_close
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            set_no_close("HOMEUSDT", True, source="test", runtime_dir=root, notify=False)
+            spoken: list[str] = []
+            skill = LinearFlagsSkill()
+            clear = RequestContext(raw_text="снять все флаги", speak=spoken.append, channel="voice")
+            with _flag_runtime(root), patch("skills.linear_flags._telegram"):
+                skill.execute(clear)
+            self.assertEqual(spoken, [VOICE_TRADE_BLOCK])
+            self.assertTrue(no_close_enabled("HOMEUSDT", root))
 
 
 def _flag_runtime(root: Path):

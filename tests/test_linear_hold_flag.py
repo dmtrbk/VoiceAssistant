@@ -15,7 +15,7 @@ from jarvis_markets.crypto.linear.hold_flags import (
     set_no_close,
 )
 from skills.linear_hold import LinearHoldSkill
-from skills.base import RequestContext
+from skills.base import RequestContext, VOICE_TRADE_BLOCK
 
 
 class TestHoldFlagCommand(unittest.TestCase):
@@ -83,6 +83,17 @@ class TestHoldFlagCommand(unittest.TestCase):
             )
             self.assertIn("позиция закрыта", text)
             self.assertIsNone(flag_binding("LONGXIAUSDT", root))
+
+    def test_voice_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spoken: list[str] = []
+            skill = LinearHoldSkill()
+            ctx = RequestContext(raw_text="не закрывать LONGXIA", speak=spoken.append, channel="voice")
+            with _flag_runtime(root):
+                skill.execute(ctx)
+            self.assertEqual(spoken, [VOICE_TRADE_BLOCK])
+            self.assertFalse(no_close_enabled("LONGXIAUSDT", root))
 
     def test_hold_clears_follow_on_same_coin(self):
         try:

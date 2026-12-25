@@ -1,6 +1,6 @@
-"""Флаг «не закрывать» по тикеру: голос, чат и Telegram."""
+"""Флаг «не закрывать» по тикеру: чат и Telegram. Голосом не ставится."""
 
-from skills.base import BaseSkill, RequestContext
+from skills.base import BaseSkill, RequestContext, VOICE_TRADE_BLOCK, voice_trade_blocked
 
 
 class LinearHoldSkill(BaseSkill):
@@ -12,6 +12,10 @@ class LinearHoldSkill(BaseSkill):
         return parse_hold_command(context.raw_text) is not None
 
     def execute(self, context: RequestContext) -> None:
+        if voice_trade_blocked(context.channel):
+            if context.speak:
+                context.speak(VOICE_TRADE_BLOCK)
+            return
         from jarvis_markets.crypto.linear.hold_flags import parse_hold_command, set_no_close
 
         parsed = parse_hold_command(context.raw_text)

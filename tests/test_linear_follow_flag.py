@@ -9,24 +9,46 @@ from pathlib import Path
 from unittest.mock import patch
 
 from jarvis_markets.crypto.linear.xrp_follow import follow_binding, follow_enabled, parse_follow_command
-from skills.base import RequestContext
+from skills.base import RequestContext, VOICE_TRADE_BLOCK
 from skills.linear_follow import LinearFollowSkill
 
 
 class TestFollowFlagCommand(unittest.TestCase):
+    def test_voice_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spoken: list[str] = []
+            skill = LinearFollowSkill()
+            ctx = RequestContext(raw_text="сопровождать SOL", speak=spoken.append, channel="voice")
+            with patch(
+                "jarvis_markets.crypto.linear.xrp_follow.ensure_runtime_dir",
+                return_value=root,
+            ):
+                skill.execute(ctx)
+            self.assertEqual(spoken, [VOICE_TRADE_BLOCK])
+            self.assertFalse(follow_enabled("SOLUSDT", root))
+
     def test_parse_any_coin(self):
         self.assertEqual(parse_follow_command("сопровождать XRP"), ("XRPUSDT", True))
         self.assertEqual(parse_follow_command("сопровождать SOL"), ("SOLUSDT", True))
         self.assertEqual(parse_follow_command("не сопровождать BTCUSDT"), ("BTCUSDT", False))
         self.assertIsNone(parse_follow_command("не закрывать SOL"))
 
-    def test_enable_requires_open_long_and_stays_off_otherwise(self):
+    def test_enable_without_long_arms_bare_follow(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             spoken: list[str] = []
             skill = LinearFollowSkill()
             ctx = RequestContext(raw_text="сопровождать SOL", speak=spoken.append, channel="telegram")
             self.assertTrue(skill.can_handle(ctx))
+
+            def fake_public(path, params=None):
+                if "tickers" in path:
+                    return {"retCode": 0, "result": {"list": [{"markPrice": "2", "lastPrice": "2"}]}}
+                if "instruments-info" in path:
+                    return {"retCode": 0, "result": {"list": [{"lotSizeFilter": {"minOrderQty": "1", "minNotionalValue": "5"}}]}}
+                return {"retCode": 0, "result": {"list": []}}
+
             with patch(
                 "jarvis_markets.crypto.linear.xrp_follow.ensure_runtime_dir",
                 return_value=root,
@@ -36,12 +58,44 @@ class TestFollowFlagCommand(unittest.TestCase):
             ), patch(
                 "jarvis_markets.crypto.linear.bybit_rest.BybitRest.signed",
                 return_value={"retCode": 0, "result": {"list": []}},
+            ), patch(
+                "jarvis_markets.crypto.linear.bybit_rest.BybitRest.public_get",
+                side_effect=fake_public,
+            ):
+                skill.execute(ctx)
+            self.assertTrue(follow_enabled("SOLUSDT", root))
+            saved = json.loads((root / "follow_flags.json").read_text(encoding="utf-8"))
+            self.assertTrue(saved["SOLUSDT"]["bare"])
+            self.assertEqual(saved["SOLUSDT"]["slot_usd"], 10.0)
+            self.assertEqual(saved["SOLUSDT"]["leverage"], 5)
+            self.assertIn("без лонга", spoken[0])
+
+    def test_enable_without_long_and_no_price_refuses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spoken: list[str] = []
+            skill = LinearFollowSkill()
+            ctx = RequestContext(raw_text="сопровождать SOL", speak=spoken.append, channel="telegram")
+
+            def boom_public(path, params=None):
+                raise RuntimeError("net down")
+
+            with patch(
+                "jarvis_markets.crypto.linear.xrp_follow.ensure_runtime_dir",
+                return_value=root,
+            ), patch(
+                "jarvis_markets.crypto.linear.hold_flags.ensure_runtime_dir",
+                return_value=root,
+            ), patch(
+                "jarvis_markets.crypto.linear.bybit_rest.BybitRest.signed",
+                return_value={"retCode": 0, "result": {"list": []}},
+            ), patch(
+                "jarvis_markets.crypto.linear.bybit_rest.BybitRest.public_get",
+                side_effect=boom_public,
             ):
                 skill.execute(ctx)
             self.assertFalse(follow_enabled("SOLUSDT", root))
-            self.assertTrue(spoken)
-            self.assertIn("лонга нет", spoken[0])
-            self.assertIn("SOLUSDT", spoken[0])
+            self.assertIn("цену не прочитал", spoken[0])
 
     def test_short_is_refused_and_flag_file_is_unchanged(self):
         with tempfile.TemporaryDirectory() as tmp:

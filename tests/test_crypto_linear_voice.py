@@ -1,4 +1,4 @@
-# Голосовое закрытие linear-позиций без реальных ордеров.
+# Закрытие linear-позиций без реальных ордеров. Голосом действия запрещены — только Telegram/чат.
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from skills.base import RequestContext
+from skills.base import RequestContext, VOICE_TRADE_BLOCK
 from jarvis_markets.crypto.skill import CryptoSkill
 from jarvis_markets.crypto.quotes import is_crypto_command
 
@@ -119,9 +119,9 @@ class TestLinearVoiceClose(unittest.TestCase):
             return {"retCode": 0, "result": {}}
         return {"retCode": 0, "result": {}}
 
-    def _speak(self, text: str) -> list[str]:
+    def _speak(self, text: str, channel: str = "telegram") -> list[str]:
         spoken: list[str] = []
-        self.skill.execute(RequestContext(raw_text=text, speak=spoken.append))
+        self.skill.execute(RequestContext(raw_text=text, speak=spoken.append, channel=channel))
         return spoken
 
     def _creates(self) -> list[dict]:
@@ -227,6 +227,21 @@ class TestLinearVoiceClose(unittest.TestCase):
         self.assertEqual(self._creates(), [])
         self.assertFalse(is_crypto_command("закрой окно"))
         self.assertFalse(is_crypto_command("закрой браузер"))
+
+    def test_voice_actions_blocked(self):
+        # Голос не должен закрывать позицию и не должен ставить стоп.
+        spoken = self._speak("закрой home", channel="voice")
+        self.assertEqual(spoken, [VOICE_TRADE_BLOCK])
+        self.assertEqual(self._creates(), [])
+        spoken = self._speak("поставь стоп по home на 1.1", channel="voice")
+        self.assertEqual(spoken, [VOICE_TRADE_BLOCK])
+        self.assertEqual(self._creates(), [])
+
+    def test_voice_reading_still_works(self):
+        # Чтение (курс/позиция) голосом не блокируется.
+        spoken = self._speak("покажи home", channel="voice")
+        self.assertIn("HOMEUSDT", spoken[0])
+        self.assertEqual(self._creates(), [])
 
 
 if __name__ == "__main__":
